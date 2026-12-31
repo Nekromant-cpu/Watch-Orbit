@@ -1,0 +1,1209 @@
+import { t as tr, locale, language, setLanguage } from './i18n.js'
+import { recommend, similar, taste, noteTags, diversify, interests } from './engine.js'
+import { query, fetchTitle, searchTitles, translate, unique } from './catalog.js'
+import { accountURL, accountErrors, loadAccount } from './imdb.js'
+import { atlas, activateIndex, askIndex, cancelIndex, forgetIndex } from './atlas.js'
+import { genres, planQueries, profileQueries, runQueue, graphNodes } from './discovery.js'
+import { graphPage, sidebar, indexSettings } from './space.js'
+import { mountGraph } from './graph.js'
+import {
+  I,
+  esc,
+  card,
+  btn,
+  link,
+  kind,
+  choices,
+  empty,
+  poster,
+  masthead,
+  connection,
+  accountText,
+  hero,
+  details,
+  note,
+  settings,
+  chips,
+  meta,
+} from './views.js'
+
+const api = globalThis.browser ?? chrome
+const $ = (s) => document.querySelector(s)
+const main = $('#main'),
+  dialog = $('#dialog')
+const filterDefaults = { genre: '', score: 0, mins: 0, year: 0 }
+const types = () => [
+  ['all', tr('All')],
+  ['movie', tr('Movies')],
+  ['series', tr('TV series')],
+]
+let groups = [],
+  interest = '',
+  generation = 0,
+  progress,
+  rawCount = 0
+let graphView = {},
+  graphGroup = '',
+  graphFormat = 'all',
+  graphMode = 'personal',
+  path = [],
+  section,
+  sectionJob = 0,
+  indexMessage = '',
+  activeNodes = []
+let indexPicks = new Map(),
+  graphItems = new Map()
+const searched = new Set()
+const digits = (n) => n.toLocaleString(locale)
+const pages = new Map(),
+  catalog = new Map(),
+  lookup = new Map()
+let account = 'loading',
+  accountID = '',
+  entries = {},
+  page = 'home',
+  format = 'all',
+  filters = { ...filterDefaults },
+  slide = 0,
+  limit = 24,
+  region = 'de'
+let waiting = true,
+  feedError = false,
+  loadingMore = false,
+  sort = 'date',
+  ratedQuery = '',
+  ratedLimit = 36,
+  slides = [],
+  ranked = []
+let selected = '',
+  history = [],
+  releaseGraph,
+  oldAccount = '',
+  pending = false,
+  checkedAt = 0,
+  returning = false
+let view = '',
+  parent = '',
+  searchText = '',
+  searchController,
+  searchTimer,
+  toastTimer,
+  dialogToken = 0
+let firstLoad = true,
+  refreshQueued = false
+const entryCount = () => Object.keys(entries).length
+const item = (id) => catalog.get(id) || lookup.get(id) || indexPicks.get(id) || graphItems.get(id)
+// Live provider results and the account query can arrive in either order.
+// Prefer the finer IMDb genres without dropping localized descriptions or artwork.
+function storeTitle(title) {
+  const rated = entries[title.id] && lookup.get(title.id)
+  catalog.set(
+    title.id,
+    rated
+      ? {
+          ...title,
+          cast: rated.cast?.length ? rated.cast : title.cast,
+          directors: rated.directors?.length ? rated.directors : title.directors,
+          genres: rated.genres.length ? rated.genres : title.genres,
+          broad: rated.genres.length ? [] : title.broad,
+          runtime: rated.runtime || title.runtime,
+        }
+      : title,
+  )
+}
+const titles = () =>
+  unique([
+    ...indexPicks.values(),
+    ...Object.keys(entries).map(item).filter(Boolean),
+    ...[...searched].map(item).filter(Boolean),
+    ...catalog.values(),
+  ])
+const ratedTitles = () => Object.keys(entries).map(item).filter(Boolean)
+const available = (x) => accepts(x.item) && (!interest || x.interestId === interest)
+const accountInfo = () => accountText(account, entryCount(), progress, rawCount)
+const profileKey = (id, uid = accountID) => 'note.' + uid + '.' + id
+function toast(text) {
+  const bar = $('#toast')
+  clearTimeout(toastTimer)
+  bar.textContent = text
+  bar.classList.add('visible')
+  toastTimer = setTimeout(() => bar.classList.remove('visible'), 3400)
+}
+document.addEventListener(
+  'error',
+  (event) => {
+    const image = event.target
+    if (!(image instanceof HTMLImageElement)) return
+    if (image.dataset.fallback) {
+      image.src = image.dataset.fallback
+      delete image.dataset.fallback
+    } else image.hidden = true
+  },
+  true,
+)
+
+async function loadPage(type, params) {
+  params = Object.fromEntries(
+    Object.entries(params)
+      .filter(([, v]) => v)
+      .sort(([a], [b]) => a.localeCompare(b)),
+  )
+  const requestedLocale = locale
+  const key = JSON.stringify([requestedLocale, type, params])
+  if (!pages.has(key)) {
+    pages.set(
+      key,
+      query(type, params)
+        .then((results) => {
+          if (requestedLocale === locale) for (const t of results) if (!catalog.has(t.id)) storeTitle(t)
+          return results
+        })
+        .catch((err) => {
+          pages.delete(key)
+          throw err
+        }),
+    )
+  }
+  return pages.get(key)
+}
+function requests(params) {
+  return (format === 'all' ? ['movie', 'series'] : [format]).map((type) => loadPage(type, params))
+}
+async function loadInitial() {
+  const requestedLocale = locale
+  waiting = true
+  render()
+  // Live trending shows and popular films, with a second shelf from a rotating year.
+  const day = Math.floor(Date.now() / 86400000)
+  const year = new Date().getFullYear() - 2 - (day % 25)
+  await Promise.allSettled([
+    loadPage('movie', {}),
+    loadPage('series', { mode: 'trending' }),
+    loadPage('movie', { year }),
+    loadPage('series', { year }),
+  ])
+  if (requestedLocale !== locale) return
+  feedError = catalog.size === 0
+  waiting = false
+  render()
+}
+function updateProgress(info) {
+  progress = info
+  if (account !== 'loading') return
+  const label = $('.account')
+  if (label) label.innerHTML = connection(account, entryCount(), progress)
+  for (const el of document.querySelectorAll('[data-status]')) el.textContent = accountInfo()
+}
+async function discover(includeLive = true) {
+  const token = includeLive ? ++generation : generation
+  const active = () => generation === token
+  const current = interests(entries, ratedTitles())
+  if (!current.length) {
+    indexPicks.clear()
+    return
+  }
+  const jobs = includeLive
+    ? planQueries(current, item).map(
+        ([type, p]) =>
+          () =>
+            loadPage(type, p),
+      )
+    : []
+  if (atlas.ready)
+    jobs.unshift(async () => {
+      const result = await askIndex('candidates', {
+        profiles: profileQueries(current, item),
+        seen: Object.keys(entries),
+        now: new Date().getFullYear(),
+      })
+      if (!active() || !atlas.ready) return
+      indexPicks = new Map(result.map((t) => [t.id, t]))
+    })
+  await runQueue(jobs, active)
+  if (active() && page !== 'rated') render()
+}
+function clearPersonal() {
+  generation++
+  if (accountID && ['note', 'details', 'search'].includes(view)) close()
+  rawCount = 0
+  ratedQuery = ''
+  ratedLimit = 36
+  graphView = {}
+  sectionJob++
+  section = null
+  graphItems.clear()
+  if (graphMode === 'all' && atlas.ready) queueMicrotask(() => openSection([]))
+  for (const id of Object.keys(entries)) if (!searched.has(id)) lookup.delete(id)
+  indexPicks.clear()
+  entries = {}
+  accountID = ''
+  interest = ''
+  history = []
+  graphGroup = ''
+  selected = ''
+}
+async function refreshAccount() {
+  if (pending || view === 'note') return
+  pending = true
+  checkedAt = Date.now()
+  try {
+    const result = await loadAccount(api, updateProgress)
+    if (result.error) {
+      account = result.error
+      clearPersonal()
+      return
+    }
+    const notes = await api.storage.sync.get(null).catch(() => {
+      toast(tr('Could not load your notes.'))
+      return {}
+    })
+    if (accountID && accountID !== result.user) clearPersonal()
+    rawCount = result.total
+    const previous = entries
+    const next = {}
+    for (const r of result.ratings) {
+      const t = r.item
+      lookup.set(t.id, t)
+      next[r.item.id] = {
+        rating: r.rating,
+        updated: r.updated,
+        note: notes[profileKey(r.item.id, result.user)] || '',
+      }
+    }
+    const changed =
+      Object.keys(next).length !== entryCount() ||
+      Object.keys(next).some(
+        (id) => previous[id]?.rating !== next[id].rating || previous[id]?.note !== next[id].note,
+      )
+    entries = next
+    for (const id of Object.keys(entries)) if (catalog.has(id)) storeTitle(catalog.get(id))
+    account = 'ok'
+    accountID = result.user
+    if (!firstLoad && changed) toast(tr('Your IMDb ratings are up to date.'))
+    if (changed) {
+      slide = 0
+      indexPicks.clear()
+      discover()
+      if (graphMode === 'all' && atlas.ready) openSection(path)
+    }
+  } catch {
+    account = 'remote'
+    clearPersonal()
+  } finally {
+    pending = false
+    firstLoad = false
+    render()
+    if (view === 'details' && item(dialog.dataset.id)) showDetails(dialog.dataset.id, false)
+    if (view === 'settings') showSettings()
+    if (refreshQueued) {
+      refreshQueued = false
+      refreshIfNeeded()
+    }
+  }
+}
+function refreshIfNeeded() {
+  if (document.hidden || view === 'note' || (account === 'limit' && Date.now() - checkedAt < 900000)) return
+  if (pending) {
+    if (returning) refreshQueued = true
+    return
+  }
+  if (returning || Date.now() - checkedAt > (account === 'limit' ? 900000 : 120000)) {
+    returning = false
+    refreshAccount()
+  }
+}
+document.addEventListener('visibilitychange', refreshIfNeeded)
+window.addEventListener('focus', refreshIfNeeded)
+api.tabs.getCurrent().then((tab) => {
+  api.tabs.onActivated.addListener(({ tabId }) => {
+    if (tabId === tab?.id) refreshIfNeeded()
+  })
+})
+setInterval(() => {
+  if (!document.hidden && document.hasFocus() && Date.now() - checkedAt >= 600000) refreshIfNeeded()
+}, 60000)
+
+function render() {
+  releaseGraph?.()
+  releaseGraph = null
+  $('#header').innerHTML = masthead(page, account, entryCount(), progress)
+  document.body.dataset.page = page
+  const personal = entryCount() > 0
+  groups = interests(entries, ratedTitles())
+  if (interest && !groups.some((g) => g.id === interest)) interest = ''
+  ranked = recommend(titles(), entries)
+  if (page === 'rated') return renderRated()
+  if (page === 'graph') return renderGraph()
+  if (waiting && !ranked.length) {
+    main.innerHTML = '<div class="state">' + empty('Orbit', tr('Loading movies and series …'), '') + '</div>'
+    return
+  }
+  if (feedError && !catalog.size && !ranked.length) {
+    main.innerHTML =
+      '<div class="state">' +
+      empty(
+        'Globe',
+        tr('The catalog is unavailable'),
+        tr('Watch Orbit needs an internet connection.'),
+        tr('Try again'),
+        'retry',
+      ) +
+      '</div>'
+    return
+  }
+  const eligible = ranked.filter(available)
+  const shelf = personal ? diversify(eligible, Math.min(limit + 1, 120)) : eligible
+  const shelfItems = shelf.filter((x) => x.item.description && (x.item.background || x.item.poster))
+  const preferred = personal
+    ? shelfItems.filter((x) => x.score > 0)
+    : shelfItems.filter((x) => x.item.type === 'movie' && x.item.title.length <= 25)
+  slides = (preferred.length ? preferred : shelfItems).slice(0, 5)
+  if (slide >= slides.length) slide = 0
+  const current = slides[slide]?.item.id
+  const grid = shelf.filter((x) => x.item.id !== current)
+  const active = Object.values(filters).filter(Boolean).length
+  main.innerHTML =
+    hero(slides, slide, personal) +
+    '<section class="wrap discovery ' +
+    (!slides.length ? 'no-hero' : '') +
+    '">' +
+    '<div class="section-title"><h2>' +
+    (personal ? tr('Recommended for you') : tr('Popular now')) +
+    '</h2>' +
+    choices('type', types(), format, tr('Title type')) +
+    '<div class="filters">' +
+    btn('random', 'Shuffle', tr('Surprise me'), 'icon outline', 18) +
+    '<button class="btn outline" data-act="filter">' +
+    I('SlidersHorizontal', 17) +
+    tr('Filters') +
+    (active ? ' (' + active + ')' : '') +
+    '</button></div></div>' +
+    interestBar() +
+    (active
+      ? '<div class="chips active-filter">' +
+        chips(
+          [
+            translate(filters.genre),
+            filters.year,
+            filters.score && tr('{n}+ stars', { n: filters.score }),
+            filters.mins && tr('Up to {n} min', { n: filters.mins }),
+          ].filter(Boolean),
+        ) +
+        btn('reset', 'X', tr('Clear filters'), 'icon', 16) +
+        '</div>'
+      : '') +
+    (grid.length
+      ? '<div class="grid">' +
+        grid
+          .slice(0, limit)
+          .map((x) => card(x.item, entries, personal ? x.reason : ''))
+          .join('') +
+        '</div>'
+      : empty(
+          'SlidersHorizontal',
+          tr('No more results'),
+          tr('Load more titles or change your filters.'),
+          active ? tr('Clear filters') : '',
+          'reset',
+        )) +
+    '<div class="more"><button class="btn outline" data-act="more" ' +
+    (loadingMore ? 'disabled' : '') +
+    '>' +
+    (loadingMore ? tr('Loading …') : tr('Discover more') + ' ' + I('ChevronDown', 16)) +
+    '</button></div>' +
+    (!personal && account !== 'loading'
+      ? '<div class="connect"><div><h3>' +
+        tr('Personal recommendations') +
+        '</h3><p>' +
+        esc(account === 'ok' ? tr('Rate your first movie or series on IMDb.') : accountErrors[account]) +
+        '</p></div>' +
+        link(accountURL, tr('Go to IMDb'), 'btn glass') +
+        '</div>'
+      : '') +
+    '</section>'
+}
+function interestBar() {
+  if (!groups.length) return ''
+  const active = groups.find((g) => g.id === interest)
+  const seeds = active?.ids
+    .slice(0, 3)
+    .map((id) => item(id)?.title)
+    .filter(Boolean)
+  const chips = groups
+    .map(
+      (g) =>
+        '<button data-act="interest:' +
+        esc(g.id) +
+        '" aria-pressed="' +
+        (interest === g.id) +
+        '" title="' +
+        esc(
+          g.ids
+            .slice(0, 5)
+            .map((id) => item(id)?.title)
+            .join(' · '),
+        ) +
+        '">' +
+        esc(g.label) +
+        '</button>',
+    )
+    .join('')
+  return (
+    '<div class="interests" role="group" aria-label="' +
+    tr('Your interests') +
+    '"><button data-act="interest:" aria-pressed="' +
+    !interest +
+    '">' +
+    I('Sparkles', 14) +
+    tr('All interests') +
+    '</button>' +
+    chips +
+    '</div>' +
+    (seeds?.length
+      ? '<p class="seeds">' +
+        esc(
+          seeds.length === 1
+            ? tr('Because you liked {title}', { title: seeds[0] })
+            : tr('Because you liked {titles}', { titles: new Intl.ListFormat(locale).format(seeds) }),
+        ) +
+        '</p>'
+      : '')
+  )
+}
+function accepts(t) {
+  return (
+    (format === 'all' || format === t.type) &&
+    (!filters.genre || t.genres.includes(filters.genre)) &&
+    (!filters.year || filters.year === t.year) &&
+    (!filters.mins || (t.runtime > 0 && t.runtime <= filters.mins)) &&
+    t.score >= filters.score
+  )
+}
+function renderRated() {
+  if (!entryCount()) {
+    main.innerHTML =
+      '<div class="state">' +
+      empty(
+        'Star',
+        account === 'loading'
+          ? tr('Connecting to IMDb …')
+          : account === 'ok'
+            ? tr('Your IMDb ratings')
+            : tr('IMDb connection'),
+        account === 'ok' ? accountInfo() + ' ' + tr('Rate a title on IMDb to see it here.') : accountInfo(),
+        account === 'loading' ? '' : tr('Open IMDb'),
+        'openIMDb',
+      ) +
+      (account !== 'ok' && account !== 'loading' && account !== 'limit'
+        ? '<button class="text-btn" data-act="checkIMDb">' + tr('Check connection again') + '</button>'
+        : '') +
+      '</div>'
+    const info = main.querySelector('.empty p')
+    if (info && account === 'loading') info.setAttribute('data-status', '')
+    return
+  }
+  main.innerHTML =
+    '<section class="wrap library"><h1>' +
+    tr('Your ratings') +
+    '</h1><p>' +
+    esc(accountInfo()) +
+    ' ' +
+    tr('Add a note to refine your recommendations.') +
+    '</p>' +
+    '<div class="chips">' +
+    chips(taste(ratedTitles(), entries)) +
+    '</div><div class="library-tools"><label class="input">' +
+    I('Search', 19) +
+    '<input id="rated-search" aria-label="' +
+    tr('Search ratings') +
+    '" placeholder="' +
+    tr('Search titles or notes') +
+    '" value="' +
+    esc(ratedQuery) +
+    '"></label>' +
+    '<select id="sort" aria-label="' +
+    tr('Sort by') +
+    '">' +
+    [
+      ['date', tr('Recently rated')],
+      ['best', tr('Highest rated')],
+      ['notes', tr('With notes')],
+    ]
+      .map(([key, v]) => '<option value="' + key + '" ' + (sort === key ? 'selected' : '') + '>' + v + '</option>')
+      .join('') +
+    '</select></div><div id="rated-results"></div></section>'
+  showRatings()
+}
+function showRatings() {
+  const all = Object.keys(entries)
+    .map(item)
+    .filter(
+      (t) =>
+        t &&
+        (sort !== 'notes' || entries[t.id].note) &&
+        (t.title + ' ' + entries[t.id].note).toLowerCase().includes(ratedQuery.trim().toLowerCase()),
+    )
+    .sort((a, b) =>
+      sort === 'best'
+        ? entries[b.id].rating - entries[a.id].rating
+        : entries[b.id].updated - entries[a.id].updated,
+    )
+  $('#rated-results').innerHTML = all.length
+    ? '<div class="grid">' +
+      all
+        .slice(0, ratedLimit)
+        .map((t) => card(t, entries, entries[t.id].note))
+        .join('') +
+      '</div>' +
+      (all.length > ratedLimit
+        ? '<div class="more"><button class="btn outline" data-act="ratedMore">' +
+          tr('Show more') +
+          '</button></div>'
+        : '')
+    : empty('Search', tr('No matches'), tr('Try another search or filter.'))
+}
+
+let branches = []
+function updateIndexProgress({ bytes, total, saving }) {
+  indexMessage = saving
+    ? tr('Saving index …')
+    : Math.round(bytes / 1e6) + (total ? tr(' of ') + Math.round(total / 1e6) : '') + tr(' MB downloaded')
+  for (const label of document.querySelectorAll('[data-progress]')) label.textContent = indexMessage
+}
+function refreshIndexUI() {
+  if (page === 'graph') render()
+  if (view === 'settings') showSettings()
+  if (atlas.loading && indexMessage)
+    for (const label of document.querySelectorAll('[data-progress]')) label.textContent = indexMessage
+}
+async function loadIndex(options = {}) {
+  if (atlas.loading) return
+  indexMessage = ''
+  const job = activateIndex(options, updateIndexProgress)
+  refreshIndexUI()
+  await job
+  if (atlas.ready && !atlas.error && !atlas.loading) {
+    discover(false)
+    if (graphMode === 'all') await openSection([])
+    if (!options.automatic)
+      toast(tr('{n} titles available for recommendations, search and Universe', { n: digits(atlas.count) }))
+  }
+  refreshIndexUI()
+}
+async function openSection(next) {
+  const job = ++sectionJob
+  if (!atlas.ready) return
+  try {
+    const result = await askIndex('section', {
+      path: next.map((x) => x.key),
+      format: graphFormat,
+      known: Object.keys(entries),
+    })
+    if (job !== sectionJob || graphMode !== 'all') return
+    path = next
+    section = result
+    graphView = {}
+    history = []
+    graphItems = new Map(result.items.map((t) => [t.id, t]))
+  } catch {
+    if (job !== sectionJob) return
+    toast(tr('This group could not be loaded.'))
+  }
+  if (page === 'graph') render()
+}
+function enterGroup(label) {
+  const child = branches.find((x) => x.label === label)
+  if (!child) return
+  if (graphMode === 'all') return openSection([...path, child])
+  graphGroup = label
+  history = []
+  graphView = {}
+  render()
+}
+function setScope(mode, format = graphFormat) {
+  graphMode = mode
+  graphFormat = format
+  graphGroup = ''
+  path = []
+  graphView = {}
+  history = []
+  sectionJob++
+  section = null
+  render()
+  if (graphMode === 'all' && atlas.ready) return openSection([])
+}
+function renderGraph() {
+  const all = graphMode === 'all'
+  let counts
+  if (all) {
+    const list = (section?.items || []).map((t) => ({ ...item(t.id), cluster: t.cluster }))
+    const candidates = entryCount() ? recommend(unique([...ratedTitles(), ...list]), entries) : []
+    activeNodes = graphNodes(list, entries, candidates, groups)
+    branches = section && !section.leaf ? section.children : []
+    if (branches.length) counts = new Map(branches.map((g) => [g.label, g.count]))
+  } else {
+    const list = titles().filter((t) => graphFormat === 'all' || graphFormat === t.type)
+    const nodes = graphNodes(list, entries, ranked, groups)
+    const names = new Map()
+    for (const n of nodes) names.set(n.cluster, (names.get(n.cluster) || 0) + 1)
+    if (!names.has(graphGroup)) graphGroup = ''
+    activeNodes = graphGroup ? nodes.filter((t) => t.cluster === graphGroup) : nodes
+    branches =
+      graphGroup || names.size < 2
+        ? []
+        : [...names].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count)
+  }
+  const total = all ? section?.total || atlas.count : activeNodes.length
+  const crumbs = all ? path.map((x) => x.label) : graphGroup ? [graphGroup] : []
+  main.innerHTML = graphPage({
+    mode: graphMode,
+    format: graphFormat,
+    types: types(),
+    crumbs,
+    total,
+    labels: branches,
+    shown: activeNodes.length,
+    history: history.length,
+  })
+  if (indexMessage && atlas.loading && main.querySelector('[data-progress]'))
+    main.querySelector('[data-progress]').textContent = indexMessage
+  if (!activeNodes.length) return
+  const current =
+    activeNodes.find((t) => t.id === selected) ||
+    activeNodes.reduce((a, b) => ((b.rating * 10 || b.match) > (a.rating * 10 || a.match) ? b : a))
+  selected = current.id
+  drawSelection()
+  releaseGraph = mountGraph(main, {
+    nodes: activeNodes,
+    focusId: selected,
+    view: graphView,
+    groupCounts: counts,
+    onSelect(id) {
+      if (selected !== id && selected) history.push(selected)
+      selected = id
+      drawSelection()
+      if (!$('.graph-head [data-act="graphBack"]'))
+        $('.graph-head .actions').insertAdjacentHTML(
+          'afterbegin',
+          btn('graphBack', 'ArrowLeft', tr('Previous title'), 'icon outline'),
+        )
+    },
+    onOpen: (id) => showDetails(id),
+    onGroup: branches.length ? enterGroup : null,
+  })
+}
+function drawSelection() {
+  const node = activeNodes.find((n) => n.id === selected)
+  if (!node || !$('.graph aside')) return
+  const related = similar(node, activeNodes).slice(0, 4)
+  const reason = entryCount() ? ranked.find((x) => x.item.id === selected)?.reason : ''
+  $('.graph aside').innerHTML = sidebar(node, related, reason)
+}
+function focusTitle(id, back = false) {
+  const t = item(id)
+  if (!t) return
+  if (page !== 'graph' || !activeNodes.some((n) => n.id === id)) {
+    if (!catalog.has(id) && !entries[id]) {
+      lookup.set(id, { ...t, cluster: undefined })
+      searched.add(id)
+    }
+    graphFormat = 'all'
+    graphMode = 'personal'
+    graphGroup = ''
+    history = []
+    sectionJob++
+  } else if (selected && selected !== id && !back) history.push(selected)
+  selected = id
+  graphView = {}
+  navigate('graph')
+}
+
+function navigate(key) {
+  close()
+  page = key
+  render()
+  window.scrollTo(0, 0)
+}
+
+function modal(name, body, wide = false) {
+  if (view === 'search' && name !== 'search') {
+    searchController?.abort()
+    clearTimeout(searchTimer)
+  }
+  dialogToken++
+  view = name
+  dialog.className = wide ? 'wide' : ''
+  dialog.innerHTML = btn('close', 'X', tr('Close'), 'icon close') + body
+  if (!dialog.open) dialog.showModal()
+  dialog.scrollTop = 0
+}
+function close() {
+  view = ''
+  parent = ''
+  dialogToken++
+  searchController?.abort()
+  clearTimeout(searchTimer)
+  dialog.close()
+}
+function showSettings() {
+  modal('settings', settings(region, account, entryCount(), progress, rawCount, indexSettings()))
+}
+async function showDetails(id, expand = true) {
+  const t = item(id)
+  if (!t) return
+  dialog.dataset.id = id
+  const reason = entryCount() ? ranked.find((x) => x.item.id === id)?.reason : ''
+  const draw = (title) =>
+    modal(
+      'details',
+      details(
+        title,
+        entries[id],
+        region,
+        reason,
+        similar(title, page === 'graph' ? activeNodes : titles())
+          .filter((x) => !entries[x.item.id])
+          .slice(0, 4),
+        entries,
+      ),
+      true,
+    )
+  draw(t)
+  if (expand && !t.description) {
+    const token = dialogToken
+    try {
+      const data = await fetchTitle(id, t.type)
+      storeTitle(data)
+      if (dialogToken === token) draw(data)
+    } catch {
+      /* The rating and IMDb links work without additional metadata. */
+    }
+  }
+}
+function showNote(id) {
+  if (!entries[id] || account !== 'ok') return toast(tr('Connect to IMDb to edit notes.'))
+  parent = view
+  oldAccount = accountID
+  modal('note', note(item(id), entries[id]))
+  $('#note').focus()
+  notePreview()
+}
+function notePreview() {
+  $('#note-tags').innerHTML = chips(noteTags($('#note').value))
+}
+async function saveNote(id, value) {
+  if (!entries[id] || accountID !== oldAccount || account !== 'ok') return
+  const key = profileKey(id)
+  try {
+    if (value) await api.storage.sync.set({ [key]: value })
+    else await api.storage.sync.remove(key)
+  } catch {
+    let warning = $('#note-error')
+    if (!warning) {
+      warning = document.createElement('p')
+      warning.id = 'note-error'
+      $('.note').append(warning)
+    }
+    warning.textContent = tr('Note not saved. Check your browser sync storage.')
+    return
+  }
+  entries[id].note = value
+  if (atlas.ready) discover(false)
+  const reopen = parent === 'details'
+  close()
+  render()
+  if (reopen) showDetails(id, false)
+  toast(value ? tr('Note saved · Recommendations updated') : tr('Note deleted'))
+}
+function search() {
+  searchText = ''
+  modal(
+    'search',
+    '<div class="body search"><h2 id="modal-heading">' +
+      tr('Search movies and series') +
+      '</h2><label class="input">' +
+      I('Search', 19) +
+      '<input autocomplete="off" type="search" id="search" placeholder="' +
+      tr('Title, IMDb link or tt number') +
+      '" aria-label="' +
+      tr('Title, IMDb link or tt number') +
+      '"></label><div id="results" aria-live="polite"></div></div>',
+    true,
+  )
+  $('#search').focus()
+  searchResults()
+}
+function searchList(results) {
+  return results
+    .map(
+      (t) =>
+        '<button class="result" data-act="' +
+        (page === 'graph' ? 'focus:' : 'details:') +
+        t.id +
+        '"><span class="poster">' +
+        poster(t) +
+        '</span><span><b>' +
+        esc(t.title) +
+        '</b><small>' +
+        [kind(t), t.year, ...t.genres.slice(0, 2).map(translate)].filter(Boolean).map(esc).join(' · ') +
+        '</small></span>' +
+        (entries[t.id] ? '<em>' + I('Star', 14, true) + entries[t.id].rating + '/10</em>' : '') +
+        I('ChevronRight', 18) +
+        '</button>',
+    )
+    .join('')
+}
+function searchResults() {
+  clearTimeout(searchTimer)
+  searchController?.abort()
+  const query = searchText.trim(),
+    out = $('#results')
+  if (!query) {
+    out.innerHTML =
+      '<h3>' +
+      (page === 'graph' ? tr('Choose a center') : tr('Explore')) +
+      '</h3>' +
+      searchList(ranked.slice(0, 6).map((x) => x.item))
+    return
+  }
+  const matches = titles().filter((t) => t.title.toLowerCase().includes(query.toLowerCase()) || t.id === query)
+  out.innerHTML = searchList(matches.slice(0, 5)) + '<p class="hint">' + tr('Searching …') + '</p>'
+  searchController = new AbortController()
+  const { signal } = searchController
+  searchTimer = setTimeout(async () => {
+    try {
+      const indexed = atlas.ready ? askIndex('find', query).catch(() => []) : Promise.resolve([])
+      const [remote, extra] = await Promise.all([searchTitles(query, signal).catch(() => null), indexed])
+      if (signal.aborted) return
+      if (!remote && !extra.length) throw Error(tr('Search is currently unavailable.'))
+      const all = unique([...extra, ...(remote || []), ...matches])
+      all.sort(
+        (a, b) =>
+          Number(b.title.toLowerCase() === query.toLowerCase()) -
+          Number(a.title.toLowerCase() === query.toLowerCase()),
+      )
+      for (const t of all) if (!entries[t.id]) lookup.set(t.id, t)
+      out.innerHTML = all.length ? searchList(all) : '<p>' + tr('No titles found.') + '</p>'
+    } catch (error) {
+      if (!signal.aborted) out.innerHTML = searchList(matches) + '<p>' + esc(error.message) + '</p>'
+    }
+    if (!signal.aborted)
+      out.innerHTML +=
+        '<div class="external">' +
+        link('https://www.imdb.com/find/?s=tt&q=' + encodeURIComponent(query), tr('Search on IMDb')) +
+        '</div>'
+  }, 380)
+}
+function showFilters() {
+  const picker = (id, label, pairs) =>
+    '<label class="setting-row">' +
+    label +
+    '<select name="' +
+    id +
+    '">' +
+    pairs
+      .map(
+        ([key, text]) =>
+          '<option value="' + key + '" ' + (filters[id] === key ? 'selected' : '') + '>' + esc(text) + '</option>',
+      )
+      .join('') +
+    '</select></label>'
+  modal(
+    'filter',
+    '<div class="body"><h2 id="modal-heading">' +
+      tr('Filter recommendations') +
+      '</h2><form id="filters">' +
+      picker('genre', 'Genre', [
+        ['', tr('All genres')],
+        ...genres.map((g) => [g, translate(g)]).sort((a, b) => a[1].localeCompare(b[1], locale)),
+      ]) +
+      picker('year', tr('Release year'), [
+        [0, tr('All years')],
+        ...Array.from({ length: new Date().getFullYear() - 1887 }, (_, i) => {
+          const year = new Date().getFullYear() - i
+          return [year, year]
+        }),
+      ]) +
+      picker('mins', tr('Runtime per movie or episode'), [
+        [0, tr('Any')],
+        ...[30, 45, 60, 90, 120, 150].map((n) => [n, tr('Up to {n} min', { n })]),
+      ]) +
+      picker('score', tr('Catalog rating'), [
+        [0, tr('Any')],
+        ...[6, 7, 8, 9].map((n) => [n, tr('At least {n} / 10', { n })]),
+      ]) +
+      '</form><div class="dialog-actions"><button class="text-btn" data-act="reset">' +
+      tr('Reset') +
+      '</button><button class="btn primary" data-act="apply">' +
+      tr('Apply') +
+      '</button></div></div>',
+  )
+}
+let loadNumber = 0
+async function expand(reset = false) {
+  if (!reset && ranked.filter(available).length > limit + 1) {
+    limit += 24
+    render()
+    return
+  }
+  if (reset) loadNumber = 0
+  else loadNumber++
+  const params = { genre: filters.genre, year: filters.year, page: loadNumber }
+  loadingMore = true
+  render()
+  const jobs = requests(params)
+  if (!filters.genre && !filters.year && groups.length) {
+    const active = interest ? groups.filter((g) => g.id === interest) : groups
+    jobs.push(
+      runQueue(
+        planQueries(active, item, loadNumber)
+          .filter(([type]) => format === 'all' || type === format)
+          .map(
+            ([type, p]) =>
+              () =>
+                loadPage(type, p),
+          ),
+        () => true,
+      ),
+    )
+  }
+  const results = await Promise.allSettled(jobs)
+  if (results.every((r) => r.status === 'rejected')) toast(tr('Could not load more titles.'))
+  else if (results.every((r) => !r.value?.length)) toast(tr('No more results.'))
+  loadingMore = false
+  limit += reset ? 0 : 24
+  if (page === 'home') render()
+}
+function resetFilter() {
+  filters = { ...filterDefaults }
+  limit = 24
+  loadNumber = 0
+  slide = 0
+  close()
+  render()
+}
+async function act(action) {
+  const [op, key] = action.split(':')
+  switch (op) {
+    case 'nav':
+      if (key === 'graph' && !selected && slides[slide]) return focusTitle(slides[slide].item.id)
+      return navigate(key)
+    case 'details':
+      if (view === 'search') searched.add(key)
+      return showDetails(key)
+    case 'mode':
+      return setScope(key)
+    case 'graphType':
+      return setScope(graphMode, key)
+    case 'crumb':
+      if (graphMode === 'all') return openSection(path.slice(0, Number(key)))
+      return setScope('personal')
+    case 'loadIndex':
+      return loadIndex()
+    case 'updateIndex':
+      return loadIndex({ update: true })
+    case 'cancelIndex': {
+      const restore = atlas.ready && atlas.saved
+      sectionJob++
+      cancelIndex()
+      indexPicks.clear()
+      graphItems.clear()
+      section = null
+      refreshIndexUI()
+      if (restore) return loadIndex({ automatic: true })
+      return
+    }
+    case 'forgetIndex':
+      sectionJob++
+      await forgetIndex()
+      indexPicks.clear()
+      graphItems.clear()
+      section = null
+      graphMode = 'personal'
+      render()
+      showSettings()
+      toast(tr('Full catalog removed'))
+      return
+    case 'focus':
+      return focusTitle(key)
+    case 'graphBack':
+      return focusTitle(history.pop(), true)
+    case 'note':
+      return showNote(key)
+    case 'submit':
+      return saveNote(key, $('#note').value.trim())
+    case 'clear':
+      return saveNote(key, '')
+    case 'hero':
+      slide =
+        key === 'next'
+          ? (slide + 1) % slides.length
+          : key === 'prev'
+            ? (slide + slides.length - 1) % slides.length
+            : Number(key)
+      render()
+      return
+    case 'search':
+      return search()
+    case 'settings':
+      return showSettings()
+    case 'close':
+      close()
+      return
+    case 'filter':
+      return showFilters()
+    case 'reset':
+      return resetFilter()
+    case 'apply': {
+      const form = new FormData($('#filters'))
+      filters = {
+        genre: form.get('genre'),
+        score: Number(form.get('score')),
+        mins: Number(form.get('mins')),
+        year: Number(form.get('year')),
+      }
+      slide = 0
+      limit = 24
+      close()
+      return expand(true)
+    }
+    case 'interest':
+      interest = key
+      slide = 0
+      limit = 24
+      loadNumber = 0
+      render()
+      if (interest && !ranked.some(available)) return expand(true)
+      return
+    case 'checkIMDb':
+      if (pending) return
+      progress = null
+      account = 'loading'
+      render()
+      if (view === 'settings') showSettings()
+      return refreshAccount()
+    case 'type':
+      format = key
+      slide = 0
+      limit = 24
+      loadNumber = 0
+      render()
+      if (filters.genre || filters.year) await expand(true)
+      return
+    case 'more':
+      return expand()
+    case 'ratedMore':
+      ratedLimit += 36
+      showRatings()
+      return
+    case 'retry':
+      return loadInitial()
+    case 'openIMDb':
+      returning = true
+      return api.tabs.create({ url: accountURL })
+    case 'random': {
+      const options = ranked.filter(available).slice(0, 50)
+      if (options.length) showDetails(options[Math.floor(Math.random() * options.length)].item.id)
+      else toast(tr('No matches for your filters yet.'))
+    }
+  }
+}
+document.addEventListener('click', (e) => {
+  if (e.target.closest('a[href^="https://www.imdb.com/"]')) returning = true
+  const b = e.target.closest('[data-act]')
+  if (b) act(b.dataset.act).catch(() => toast(tr('Unable to complete this action.')))
+  if (e.target === dialog) {
+    const r = dialog.getBoundingClientRect()
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close()
+  }
+})
+dialog.addEventListener('cancel', (e) => {
+  e.preventDefault()
+  close()
+})
+document.addEventListener('keydown', (e) => {
+  if (e.key === '/' && !dialog.open && !e.target.matches('input,textarea,select')) {
+    e.preventDefault()
+    search()
+  }
+  if (e.key === 'Enter' && e.target.id === 'search') $('#results .result')?.click()
+})
+document.addEventListener('input', (e) => {
+  if (e.target.id === 'search') {
+    searchText = e.target.value
+    searchResults()
+  }
+  if (e.target.id === 'note') notePreview()
+  if (e.target.id === 'rated-search') {
+    ratedQuery = e.target.value
+    ratedLimit = 36
+    showRatings()
+  }
+})
+document.addEventListener('change', async (e) => {
+  if (e.target.id === 'branch' && e.target.value !== '') return enterGroup(branches[Number(e.target.value)].label)
+  if (e.target.id === 'language' && e.target.value !== language) {
+    try {
+      await api.storage.sync.set({ language: e.target.value })
+      applyLanguage(e.target.value)
+    } catch {
+      toast(tr('Could not save your language.'))
+    }
+    return
+  }
+  if (e.target.id === 'region') {
+    region = e.target.value
+    try {
+      await api.storage.sync.set({ region })
+    } catch {
+      toast(tr('Could not save your region.'))
+    }
+  }
+  if (e.target.id === 'sort') {
+    sort = e.target.value
+    ratedLimit = 36
+    showRatings()
+  }
+})
+function applyLanguage(next) {
+  if (next === language) return
+  setLanguage(next)
+  document.title = tr('Watch Orbit · Discover movies and series')
+  generation++
+  pages.clear()
+  catalog.clear()
+  graphGroup = ''
+  graphView = {}
+  if (view === 'settings') showSettings()
+  if (graphMode === 'all' && atlas.ready) openSection([])
+  loadInitial()
+  discover()
+}
+api.storage.onChanged.addListener((changes, area) => {
+  if (area !== 'sync') return
+  if (changes.language && view !== 'note') applyLanguage(changes.language.newValue || 'en')
+  if (changes.region) region = changes.region.newValue || 'de'
+  let dirty = false
+  for (const [key, change] of Object.entries(changes)) {
+    const id = key.split('.').at(-1)
+    if (entries[id] && key === profileKey(id)) {
+      entries[id].note = change.newValue || ''
+      dirty = true
+    }
+  }
+  if (dirty && view !== 'note') {
+    render()
+    if (atlas.ready) discover(false)
+  }
+})
+async function start() {
+  const prefs = await api.storage.sync.get(['language', 'region']).catch(() => ({}))
+  if (['de', 'ch', 'at'].includes(prefs.region)) region = prefs.region
+  setLanguage(prefs.language)
+  document.title = tr('Watch Orbit · Discover movies and series')
+  loadInitial()
+  refreshAccount()
+  const { useAtlas } = await api.storage.local.get('useAtlas').catch(() => ({}))
+  if (useAtlas) loadIndex({ automatic: true })
+}
+start()

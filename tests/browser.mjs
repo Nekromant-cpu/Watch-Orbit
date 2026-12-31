@@ -1,0 +1,239 @@
+import { chromium } from 'playwright-core'
+import { fixtures } from './fixtures.mjs'
+import { resolve } from 'node:path'
+import { mkdir } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+const root = resolve('dist/chromium')
+const manifest = JSON.parse(readFileSync(root + '/manifest.json'))
+const id = createHash('sha256')
+  .update(Buffer.from(manifest.key, 'base64'))
+  .digest('hex')
+  .slice(0, 32)
+  .replace(/./g, (n) => 'abcdefghijklmnop'[parseInt(n, 16)])
+await mkdir('.cache', { recursive: true })
+const ctx = await chromium.launchPersistentContext('', {
+  channel: process.env.BROWSER || 'chromium',
+  headless: true,
+  viewport: { width: 1440, height: 940 },
+  args: [
+    '--disable-extensions-except=' + root,
+    '--load-extension=' + root,
+    ...(process.env.FIXTURES ? ['--host-resolver-rules=MAP * ~NOTFOUND'] : []),
+  ],
+})
+const errors = []
+ctx.on('page', (p) =>
+  p.on('pageerror', (e) => {
+    if (p.url().startsWith('chrome-extension:')) errors.push(e.message)
+  }),
+)
+try {
+  const path = 'chrome-extension://' + id + '/index.html'
+  const page =
+    ctx.pages().find((p) => p.url() === path) ||
+    (await ctx.waitForEvent('page', { predicate: (p) => p.url() === path, timeout: 6000 }).catch(() => null)) ||
+    (await ctx.newPage())
+  if (page.url() !== path) await page.goto(path)
+  page.setDefaultTimeout(22000)
+  const checkCatalog = process.env.FIXTURES ? await fixtures(ctx, page) : null
+  page.on('console', (m) => {
+    if (m.type() === 'error') console.log(m.text().slice(0, 140), m.location().url.split('?')[0])
+  })
+  const click = (key) =>
+    page
+      .locator('[data-act="' + key + '"]')
+      .first()
+      .click()
+  const shot = async (label) => {
+    if (process.env.FIXTURES) return
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await Promise.all(
+        [...document.images]
+          .filter((el) => el.getBoundingClientRect().top < innerHeight)
+          .map((el) => el.decode().catch(() => {})),
+      )
+    })
+    await page.waitForTimeout(500)
+    await page.screenshot({
+      path: '.cache/' + (process.env.BROWSER === 'msedge' ? 'edge-' : '') + label + '.jpg',
+      quality: 87,
+    })
+  }
+  if (!process.env.ACCOUNT_TEST) {
+    await page.waitForSelector('.hero h1', { timeout: 44000 })
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en')
+    await shot('home')
+    console.log('Online:', await page.locator('.hero h1').innerText())
+    await click('hero:next')
+    await page.locator('.hero .primary').click()
+    await page.waitForSelector('dialog a[href^="https://www.justwatch.com"]')
+    await shot('details')
+    await click('close')
+    await click('type:series')
+    assert.match(await page.locator('.grid .cardmeta').first().innerText(), /Serie/)
+    await click('type:all')
+    await click('filter')
+    await page.selectOption('select[name="genre"]', 'Sci-Fi')
+    await click('apply')
+    await page.waitForSelector('.more button:not([disabled])')
+    await click('reset')
+    await click('nav:graph')
+    await shot('graph')
+    const node = page.locator('.cosmos-poster[aria-pressed=false]').first(),
+      title = await node.locator('strong').innerText()
+    await node.click()
+    assert.equal(await page.locator('.graph aside h2').innerText(), title)
+    assert.ok(Number(await page.locator('[data-total]').getAttribute('data-total')) > 12)
+    await page.locator('[data-view=in]').click()
+    await page.locator('[data-view=reset]').click()
+    await page.locator('[data-cosmos-group]').first().click()
+    await page.locator('[data-act="crumb:0"]').click()
+    await click('mode:all')
+    await page.waitForSelector('[data-act=loadIndex]')
+    await click('mode:personal')
+    await page.setViewportSize({ width: 390, height: 810 })
+    await shot('graph-mobile')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+    await page.setViewportSize({ width: 1440, height: 940 })
+    await click('nav:home')
+    await click('search')
+    await page.fill('#search', 'The Godfather')
+    await page.waitForSelector('#results [data-act="details:tt0068646"]')
+    await page.click('#results [data-act="details:tt0068646"]')
+    await page.waitForSelector('dialog a[href="https://www.imdb.com/title/tt0068646/"]')
+    await click('close')
+    await page.setViewportSize({ width: 390, height: 810 })
+    await shot('mobile')
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
+    await page.setViewportSize({ width: 1440, height: 940 })
+    console.log('Graph, live search, filters and details OK')
+  }
+
+  let current = 9,
+    user = 'ur12345678'
+  let reads = 0
+  // Attach network interception before the synthetic account tab navigates.
+  await page.addInitScript(() => {
+    const api = globalThis.browser ?? chrome
+    const create = api.tabs.create.bind(api.tabs)
+    api.tabs.create = async (props) => {
+      if (props.url !== 'https://www.imdb.com/list/ratings/') return create(props)
+      const tab = await create({ ...props, url: 'about:blank' })
+      await new Promise((resolve) => setTimeout(resolve, 450))
+      return api.tabs.update(tab.id, { url: props.url })
+    }
+  })
+  await ctx.route('https://www.imdb.com/list/ratings/**', (r) =>
+    r.fulfill({
+      contentType: 'text/html',
+      body:
+        '<script id="__NEXT_DATA__" type="application/json">' +
+        JSON.stringify({ props: { pageProps: { requestContext: { sidecar: { account: { userId: user } } } } } }) +
+        '</script>',
+    }),
+  )
+  await ctx.route('https://www.imdb.com/title/**', (r) =>
+    r.fulfill({ contentType: 'text/html', body: 'Test account' }),
+  )
+  await ctx.route('https://api.graphql.imdb.com/**', (r) => {
+    const headers = {
+      'access-control-allow-origin': 'https://www.imdb.com',
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'POST, OPTIONS',
+      'access-control-allow-headers': 'x-imdb-client-name,x-imdb-user-country,x-imdb-user-language,content-type',
+    }
+    if (r.request().method() === 'OPTIONS') return r.fulfill({ headers, status: 204 })
+    const data = r.request().postDataJSON()
+    assert.equal(data.variables.user, user)
+    assert.doesNotMatch(data.query, /mutation/)
+    reads++
+    const edges = [
+      ['tt0816692', 'Interstellar', 2014, current, ['Sci-Fi', 'Adventure']],
+      ['tt5753856', 'Dark', 2017, 8, ['Sci-Fi', 'Mystery', 'Drama']],
+      ['tt0133093', 'Matrix', 1999, 7, ['Sci-Fi', 'Action']],
+    ].map(([id, title, year, value, genres]) => ({
+      node: {
+        title: {
+          id,
+          titleText: { text: title },
+          releaseYear: { year },
+          genres: { genres: genres.map((text) => ({ text })) },
+          titleType: { id: title === 'Dark' ? 'tvSeries' : 'movie', isSeries: title === 'Dark' },
+        },
+        userRating: { value, date: '2025-01-02' },
+      },
+    }))
+    return r.fulfill({ headers, json: { data: { userRatings: { total: edges.length, edges } } } })
+  })
+  ctx.on('page', (p) =>
+    p.on('console', (m) => {
+      if (m.type() === 'error') console.log(p.url().split('?')[0], m.text().slice(0, 200))
+    }),
+  )
+  if (process.env.ACCOUNT_TEST)
+    ctx.on('request', (r) => {
+      if (r.url().includes('imdb.com')) console.log(r.method(), r.url().split('?')[0])
+    })
+  await page.reload()
+  if (process.env.ACCOUNT_TEST) {
+    await page.waitForTimeout(3800)
+    await click('settings')
+    console.log('Status', await page.locator('.settings p').first().innerText(), reads, errors)
+    await click('close')
+  }
+  await page.waitForSelector('.signal.green')
+  await page.waitForSelector('.hero-reason')
+  await page.waitForLoadState('networkidle', { timeout: 14000 }).catch(() => {})
+  await shot('personal')
+  await click('nav:rated')
+  await click('note:tt0816692')
+  await page.fill('#note', 'I like time travel and music, but not violence.')
+  assert.match(await page.locator('#note-tags').innerText(), /Time travel/)
+  await click('submit:tt0816692')
+  await page.waitForSelector('#rated-results .why')
+  await click('details:tt0816692')
+  const [outside] = await Promise.all([
+    ctx.waitForEvent('page'),
+    page.locator('dialog a[href^="https://www.imdb.com/title/"]').click(),
+  ])
+  await outside.bringToFront()
+  await outside.waitForLoadState()
+  current = 6
+  await outside.close()
+  await page.bringToFront()
+  await page.locator('dialog a').filter({ hasText: '6/10' }).waitFor()
+  await click('close')
+  const rated = page.locator('[data-act="details:tt0816692"]')
+  assert.match(await rated.innerText(), /6\/10/)
+  assert.match(await rated.innerText(), /time travel/)
+  assert.ok(reads >= 2)
+  user = 'ur87654321'
+  await page.reload()
+  await page.waitForSelector('.signal.green')
+  await click('nav:rated')
+  assert.doesNotMatch(await rated.innerText(), /time travel/)
+  user = 'ur12345678'
+  await page.reload()
+  await page.waitForSelector('.signal.green')
+  await click('nav:rated')
+  assert.match(await rated.innerText(), /time travel/)
+  await click('settings')
+  await page.selectOption('#language', 'de')
+  await page.waitForSelector('html[lang=de]')
+  assert.equal(await page.locator('[data-act="nav:rated"]').innerText(), 'Bewertungen')
+  await page.reload()
+  await page.waitForSelector('html[lang=de] .signal.green')
+  await click('settings')
+  await page.selectOption('#language', 'en')
+  await page.waitForSelector('html[lang=en] .signal.green')
+  assert.equal(await page.locator('[data-act="nav:rated"]').innerText(), 'Ratings')
+  await click('close')
+  if (checkCatalog) await checkCatalog(click)
+  assert.deepEqual(errors, [])
+  console.log('IMDb test account, updated rating, note and reload OK')
+} finally {
+  await ctx.close()
+}

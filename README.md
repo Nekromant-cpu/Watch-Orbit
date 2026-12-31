@@ -1,2 +1,73 @@
-# Watch-Orbit
-Movie and TV recommendations from your IMDb ratings, with a 3D universe of titles. A browser extension for Firefox, Chrome and Edge.
+# Watch Orbit
+
+A browser extension that turns your IMDb ratings into movie and TV recommendations. Open the extension in Firefox, Chrome or Edge to explore recommendations, add notes and navigate a 3D map of movies and series.
+
+Watch Orbit uses one source tree for all three browsers. It starts in English and requires an internet connection. Choose **IMDb → Language → Deutsch** for German. The JustWatch region is independent of the interface language.
+
+## Getting started
+
+Use Node.js 22.16 or later. From the project root, run
+
+```sh
+npm ci
+npm run build
+```
+
+| Browser | Load the extension |
+| --- | --- |
+| Firefox | Open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, then select `dist/firefox/manifest.json`. |
+| Chrome | Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/chromium`. |
+| Edge | Open `edge://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/chromium`. |
+
+The build also creates `dist/Watch-Orbit-firefox.zip` and `dist/Watch-Orbit-chromium.zip`. Firefox removes temporary installations when it restarts. A persistent installation in standard Firefox requires [Mozilla signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/). These packages are unsigned.
+
+For an existing unpacked installation, rebuild in the same folder and use **Reload** in the extension manager. Reopen Watch Orbit from its toolbar icon. Avoid removing the extension if you want to keep local notes.
+
+## Your ratings
+
+The personal connection uses an **unofficial** read-only request from your own signed-in IMDb session. IMDb's [Conditions of Use](https://www.imdb.com/conditions) restrict automated collection without express written consent. Access to the public datasets does not establish permission to retrieve personal ratings automatically. Check the terms and obtain any required permission before using this integration. This project has no affiliation with IMDb.
+
+If you use the connection, sign in at [IMDb](https://www.imdb.com/list/ratings/) in the same browser profile and allow the extension to access `www.imdb.com`. Watch Orbit briefly opens your ratings in a background tab. Look in the top right of the **Watch Orbit tab** for the number of loaded titles. **Ratings** shows your movies and series, including a count of excluded entries when IMDb also returns episodes or games.
+
+Rate a title on IMDb and return to Watch Orbit. It checks for changes automatically. If the connection fails, open the IMDb menu for the specific error. A partial response is discarded. Search and catalog browsing remain available when IMDb cannot confirm a session.
+
+## Finding something to watch
+
+- **Discover** mixes independent interests. Liking a family movie and an action thriller can lead to two different sets of recommendations. Select an interest to explore just that group. Use **Filters** for genre, release year, runtime or catalog rating.
+- **Ratings** lets you add a short note such as “I liked the time travel and the music, but not the violence.” A preview shows recognized topics. English and German notes can be mixed. The local vocabulary can miss context or sarcasm.
+- **Search** accepts titles, IMDb URLs and title identifiers such as `tt0816692`. Press `/` to open it. Details include IMDb and JustWatch links. Availability, descriptions and images depend on the providers.
+- **Universe** shows rated titles and recommendation candidates. Related titles share clusters and links. Larger nodes indicate stronger recommendations or higher ratings. Click a title to select it and click it again to open details.
+
+### Explore the full catalog
+
+Choose **Universe → Full catalog → Download catalog**. Grant access to `datasets.imdbws.com` for this optional download. Watch Orbit builds an index of the movies, short films, TV movies, specials, videos, series and miniseries in the public IMDb title dataset. It excludes individual episodes and games. Dataset coverage and metadata can vary.
+
+The initial transfer is about **242 MB**. One Chromium test indexed **2,899,681 titles** in about **33 seconds**, with about **97 MB** reported for IndexedDB. Times, transfer size and storage vary by device and dataset version. Only the derived public index is retained. Each new session checks the online version before using the index. **Update** downloads a new edition on demand. **IMDb → Remove full catalog** clears it.
+
+The overview shows representative titles and the total size of each group. Open a group on the map or in the group selector. Follow genre, decade, year and, when needed, smaller ranges down to individual titles. The selected path is clickable. Search and recommendations also use the index. For speed, ranking works on shortlists retrieved independently for each interest.
+
+| Control | Action |
+| --- | --- |
+| Drag / Shift + drag | Rotate / pan |
+| Wheel, pinch or + and − | Zoom |
+| Arrow keys / Shift + arrows | Select a nearby title / rotate |
+| Page Up, Page Down | Step through the titles in the current view |
+| Enter / Home | Open details / reset the camera |
+
+## Development
+
+```sh
+npm test
+npm run test:browser
+npm run test:firefox
+```
+
+Install Chromium for the browser test with `npx playwright-core install chromium --no-shell`. Set `BROWSER=msedge` to test an installed Edge browser. The Firefox test uses your installed Firefox or the executable in `FIREFOX_BIN`. Browser tests use temporary profiles. They do not read an existing user account.
+
+Set `FIXTURES=1` for the synthetic Chromium suite, which also verifies catalog updates and removal. Set `ACCOUNT_TEST=1` for the synthetic Firefox account test. Other browser runs use live catalog services. The optional `node tests/index-live.mjs` downloads the public datasets into a disposable browser profile and measures the full index build.
+
+See [architecture](docs/architecture.md), [privacy and security](SECURITY.md), [contributing](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY.md).
+
+Information courtesy of IMDb (https://www.imdb.com). Used with permission.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
