@@ -1,4 +1,4 @@
-import { t as tr,locale,language,setLanguage } from './i18n.js'
+import { t as tr, locale, language, setLanguage } from './i18n.js'
 import { recommend, similar, taste, noteTags, diversify, interests } from './engine.js'
 import { query, fetchTitle, searchTitles, translate, unique } from './catalog.js'
 import { accountURL, accountErrors, loadAccount } from './imdb.js'
@@ -130,14 +130,14 @@ async function loadPage(type, params) {
       .filter(([, v]) => v)
       .sort(([a], [b]) => a.localeCompare(b)),
   )
-  const requestedLocale=locale
+  const requestedLocale = locale
   const key = JSON.stringify([type, params])
   if (!pages.has(key)) {
     pages.set(
       key,
       query(type, params)
         .then((results) => {
-          if(requestedLocale===locale)for (const t of results) if (!catalog.has(t.id)) catalog.set(t.id, t)
+          if (requestedLocale === locale) for (const t of results) if (!catalog.has(t.id)) catalog.set(t.id, t)
           return results
         })
         .catch((err) => {
@@ -235,7 +235,7 @@ async function refreshAccount() {
     const next = {}
     for (const r of result.ratings) {
       const t = r.item
-      lookup.set(t.id,t)
+      lookup.set(t.id, t)
       const found = catalog.get(t.id)
       if (found)
         catalog.set(t.id, {
@@ -367,8 +367,8 @@ function render() {
           [
             translate(filters.genre),
             filters.year,
-            filters.score && tr('{n}+ stars',{n:filters.score}),
-            filters.mins && tr('Up to {n} min',{n:filters.mins}),
+            filters.score && tr('{n}+ stars', { n: filters.score }),
+            filters.mins && tr('Up to {n} min', { n: filters.mins }),
           ].filter(Boolean),
         ) +
         btn('reset', 'X', tr('Clear filters'), 'icon', 16) +
@@ -394,12 +394,10 @@ function render() {
     (loadingMore ? tr('Loading …') : tr('Discover more') + ' ' + I('ChevronDown', 16)) +
     '</button></div>' +
     (!personal && account !== 'loading'
-      ? '<div class="connect"><div><h3>' + tr('Personal recommendations') + '</h3><p>' +
-        esc(
-          account === 'ok'
-            ? tr('Rate your first movie or series on IMDb.')
-            : accountErrors[account],
-        ) +
+      ? '<div class="connect"><div><h3>' +
+        tr('Personal recommendations') +
+        '</h3><p>' +
+        esc(account === 'ok' ? tr('Rate your first movie or series on IMDb.') : accountErrors[account]) +
         '</p></div>' +
         link(accountURL, tr('Go to IMDb'), 'btn glass') +
         '</div>'
@@ -433,15 +431,24 @@ function interestBar() {
     )
     .join('')
   return (
-    '<div class="interests" role="group" aria-label="' + tr('Your interests') + '"><button data-act="interest:" aria-pressed="' +
+    '<div class="interests" role="group" aria-label="' +
+    tr('Your interests') +
+    '"><button data-act="interest:" aria-pressed="' +
     !interest +
     '">' +
     I('Sparkles', 14) +
-    tr('All interests') + '</button>' +
+    tr('All interests') +
+    '</button>' +
     chips +
     '</div>' +
     (seeds?.length
-      ? '<p class="seeds">'+esc(seeds.length===1 ? tr('Because you liked {title}',{title:seeds[0]}) : tr('Because you liked {titles}',{titles:new Intl.ListFormat(locale).format(seeds)}))+'</p>'
+      ? '<p class="seeds">' +
+        esc(
+          seeds.length === 1
+            ? tr('Because you liked {title}', { title: seeds[0] })
+            : tr('Because you liked {titles}', { titles: new Intl.ListFormat(locale).format(seeds) }),
+        ) +
+        '</p>'
       : '')
   )
 }
@@ -478,17 +485,27 @@ function renderRated() {
     return
   }
   main.innerHTML =
-    '<section class="wrap library"><h1>' + tr('Your ratings') + '</h1><p>' +
+    '<section class="wrap library"><h1>' +
+    tr('Your ratings') +
+    '</h1><p>' +
     esc(accountInfo()) +
-    ' ' + tr('Add a note to refine your recommendations.') + '</p>' +
+    ' ' +
+    tr('Add a note to refine your recommendations.') +
+    '</p>' +
     '<div class="chips">' +
     chips(taste(ratedTitles(), entries)) +
     '</div><div class="library-tools"><label class="input">' +
     I('Search', 19) +
-    '<input id="rated-search" aria-label="' + tr('Search ratings') + '" placeholder="' + tr('Search titles or notes') + '" value="' +
+    '<input id="rated-search" aria-label="' +
+    tr('Search ratings') +
+    '" placeholder="' +
+    tr('Search titles or notes') +
+    '" value="' +
     esc(ratedQuery) +
     '"></label>' +
-    '<select id="sort" aria-label="' + tr('Sort by') + '">' +
+    '<select id="sort" aria-label="' +
+    tr('Sort by') +
+    '">' +
     [
       ['date', tr('Recently rated')],
       ['best', tr('Highest rated')],
@@ -521,7 +538,9 @@ function showRatings() {
         .join('') +
       '</div>' +
       (all.length > ratedLimit
-        ? '<div class="more"><button class="btn outline" data-act="ratedMore">' + tr('Show more') + '</button></div>'
+        ? '<div class="more"><button class="btn outline" data-act="ratedMore">' +
+          tr('Show more') +
+          '</button></div>'
         : '')
     : empty('Search', tr('No matches'), tr('Try another search or filter.'))
 }
@@ -548,7 +567,8 @@ async function loadIndex(options = {}) {
   if (atlas.ready) {
     discover(false)
     if (graphMode === 'all') await openSection([])
-    if (!options.automatic) toast(tr('{n} titles available for recommendations, search and Universe',{n:digits(atlas.count)}))
+    if (!options.automatic)
+      toast(tr('{n} titles available for recommendations, search and Universe', { n: digits(atlas.count) }))
   }
   refreshIndexUI()
 }
@@ -620,7 +640,7 @@ function renderGraph() {
   main.innerHTML = graphPage({
     mode: graphMode,
     format: graphFormat,
-    types:types(),
+    types: types(),
     crumbs,
     total,
     labels: branches,
@@ -781,9 +801,15 @@ function search() {
   searchText = ''
   modal(
     'search',
-    '<div class="body search"><h2 id="modal-heading">' + tr('Search movies and series') + '</h2><label class="input">' +
+    '<div class="body search"><h2 id="modal-heading">' +
+      tr('Search movies and series') +
+      '</h2><label class="input">' +
       I('Search', 19) +
-      '<input autocomplete="off" type="search" id="search" placeholder="' + tr('Title, IMDb link or tt number') + '" aria-label="' + tr('Title, IMDb link or tt number') + '"></label><div id="results" aria-live="polite"></div></div>',
+      '<input autocomplete="off" type="search" id="search" placeholder="' +
+      tr('Title, IMDb link or tt number') +
+      '" aria-label="' +
+      tr('Title, IMDb link or tt number') +
+      '"></label><div id="results" aria-live="polite"></div></div>',
     true,
   )
   $('#search').focus()
@@ -866,7 +892,9 @@ function showFilters() {
     '</select></label>'
   modal(
     'filter',
-    '<div class="body"><h2 id="modal-heading">' + tr('Filter recommendations') + '</h2><form id="filters">' +
+    '<div class="body"><h2 id="modal-heading">' +
+      tr('Filter recommendations') +
+      '</h2><form id="filters">' +
       picker('genre', 'Genre', [
         ['', tr('All genres')],
         ...genres.map((g) => [g, translate(g)]).sort((a, b) => a[1].localeCompare(b[1], locale)),
@@ -880,10 +908,17 @@ function showFilters() {
       ]) +
       picker('mins', tr('Runtime per movie or episode'), [
         [0, tr('Any')],
-        ...[30, 45, 60, 90, 120, 150].map((n) => [n, tr('Up to {n} min',{n})]),
+        ...[30, 45, 60, 90, 120, 150].map((n) => [n, tr('Up to {n} min', { n })]),
       ]) +
-      picker('score', tr('Catalog rating'), [[0, tr('Any')], ...[6, 7, 8, 9].map((n) => [n, tr('At least {n} / 10',{n})])]) +
-      '</form><div class="dialog-actions"><button class="text-btn" data-act="reset">' + tr('Reset') + '</button><button class="btn primary" data-act="apply">' + tr('Apply') + '</button></div></div>',
+      picker('score', tr('Catalog rating'), [
+        [0, tr('Any')],
+        ...[6, 7, 8, 9].map((n) => [n, tr('At least {n} / 10', { n })]),
+      ]) +
+      '</form><div class="dialog-actions"><button class="text-btn" data-act="reset">' +
+      tr('Reset') +
+      '</button><button class="btn primary" data-act="apply">' +
+      tr('Apply') +
+      '</button></div></div>',
   )
 }
 let loadNumber = 0
@@ -914,7 +949,7 @@ async function expand(reset = false) {
       ),
     )
   }
-    const results = await Promise.allSettled(jobs)
+  const results = await Promise.allSettled(jobs)
   if (results.every((r) => r.status === 'rejected')) toast(tr('Could not load more titles.'))
   else if (results.every((r) => !r.value?.length)) toast(tr('No more results.'))
   loadingMore = false
@@ -1085,11 +1120,13 @@ document.addEventListener('input', (e) => {
 })
 document.addEventListener('change', async (e) => {
   if (e.target.id === 'branch' && e.target.value !== '') return enterGroup(branches[Number(e.target.value)].label)
-  if(e.target.id==='language' && e.target.value!==language) {
-    try{
-      await api.storage.sync.set({language:e.target.value})
+  if (e.target.id === 'language' && e.target.value !== language) {
+    try {
+      await api.storage.sync.set({ language: e.target.value })
       applyLanguage(e.target.value)
-    } catch {toast(tr('Could not save your language.'))}
+    } catch {
+      toast(tr('Could not save your language.'))
+    }
     return
   }
   if (e.target.id === 'region') {
@@ -1106,23 +1143,23 @@ document.addEventListener('change', async (e) => {
     showRatings()
   }
 })
-function applyLanguage(next){
-  if(next===language)return
+function applyLanguage(next) {
+  if (next === language) return
   setLanguage(next)
-  document.title=tr('Watch Orbit · Discover movies and series')
+  document.title = tr('Watch Orbit · Discover movies and series')
   generation++
   pages.clear()
   catalog.clear()
-  graphGroup=''
-  graphView={}
-  if(view==='settings')showSettings()
-  if(graphMode==='all' && atlas.ready)openSection([])
+  graphGroup = ''
+  graphView = {}
+  if (view === 'settings') showSettings()
+  if (graphMode === 'all' && atlas.ready) openSection([])
   loadInitial()
   discover()
 }
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== 'sync') return
-  if(changes.language && view!=='note')applyLanguage(changes.language.newValue || 'en')
+  if (changes.language && view !== 'note') applyLanguage(changes.language.newValue || 'en')
   if (changes.region) region = changes.region.newValue || 'de'
   let dirty = false
   for (const [key, change] of Object.entries(changes)) {
@@ -1137,14 +1174,14 @@ api.storage.onChanged.addListener((changes, area) => {
     if (atlas.ready) discover(false)
   }
 })
-async function start(){
-  const prefs=await api.storage.sync.get(['language','region']).catch(()=>({}))
-  if (['de','ch','at'].includes(prefs.region))region=prefs.region
+async function start() {
+  const prefs = await api.storage.sync.get(['language', 'region']).catch(() => ({}))
+  if (['de', 'ch', 'at'].includes(prefs.region)) region = prefs.region
   setLanguage(prefs.language)
-  document.title=tr('Watch Orbit · Discover movies and series')
+  document.title = tr('Watch Orbit · Discover movies and series')
   loadInitial()
   refreshAccount()
-  const {useAtlas}=await api.storage.local.get('useAtlas').catch(()=>({}))
-  if(useAtlas)loadIndex({automatic:true})
+  const { useAtlas } = await api.storage.local.get('useAtlas').catch(() => ({}))
+  if (useAtlas) loadIndex({ automatic: true })
 }
 start()

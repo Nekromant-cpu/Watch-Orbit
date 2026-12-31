@@ -1,4 +1,4 @@
-import {t as tr,locale} from './i18n.js'
+import { t as tr, locale } from './i18n.js'
 import { translate } from './catalog.js'
 
 // The index lives in a worker. One bit per IMDb genre, one column per field.
@@ -187,7 +187,7 @@ export function catalogIndex({ chunks, count }) {
         genre == null
           ? group(g, g ? translate(genres[g - 1]) : tr('No genre'))
           : decade == null
-            ? group(d, d ? tr('{year}s',{year:d}) : tr('Unknown year'))
+            ? group(d, d ? tr('{year}s', { year: d }) : tr('Unknown year'))
             : year == null
               ? group(y, y ? String(y) : tr('Unknown year'))
               : group(r, digits(r * leafSize + 1) + ' – ' + digits((r + 1) * leafSize))
@@ -210,7 +210,9 @@ export function catalogIndex({ chunks, count }) {
       for (const row of rows) {
         const t = item(row)
         t.cluster =
-          leaf && year != null ? translate(t.genres[1]) || (t.type === 'movie' ? tr('Movies') : tr('TV series')) : g.label
+          leaf && year != null
+            ? translate(t.genres[1]) || (t.type === 'movie' ? tr('Movies') : tr('TV series'))
+            : g.label
         result.push(t)
       }
     }

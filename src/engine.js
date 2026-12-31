@@ -4,7 +4,13 @@ import german from './de-engine.js'
 // Use the same feature keys in both languages. Only presentation changes when
 // the language switches, including for previously cached titles and notes.
 const fold = (text) =>
-  text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ß/g, 'ss').replace(/[-‑–]/g, ' ').replace(/[’‘]/g, "'")
+  text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/ß/g, 'ss')
+    .replace(/[-‑–]/g, ' ')
+    .replace(/[’‘]/g, "'")
 
 const genres = {
   Comedy: 'Humor',
@@ -22,7 +28,10 @@ const vocabulary = [
   ['Absurd humor', /absurd\w* humou?r/],
   ['Humor', /humou?r|comed(?:y|ies|ic)|funny|jokes?|hilarious|witty|komodi|witz|lustig|lachen|komik/],
   ['Time travel', /time (?:travel|loop|paradox)|zeitreis|zeitschleif|zeitparadox/],
-  ['Space', /outer space|space\b|spaceship|universe\b|cosmos|astronaut|galax|weltraum|weltall|universum|kosmos|raumschiff/],
+  [
+    'Space',
+    /outer space|space\b|spaceship|universe\b|cosmos|astronaut|galax|weltraum|weltall|universum|kosmos|raumschiff/,
+  ],
   ['Science fiction', /sci ?fi|science fiction/],
   ['Aliens', /alien|extraterrestrial|ausserirdisch/],
   ['Parallel worlds', /parallel (?:world|universe)|parallelwelt|parallelunivers|multivers/],
@@ -30,7 +39,10 @@ const vocabulary = [
   ['Dystopia', /dystop/],
   ['Post-apocalyptic stories', /endzeit|apokaly|apocalyp/],
   ['Supernatural', /ubernaturlich|supernatural/],
-  ['Cinematography', /cinematograph|visuals?\b|camera|gorgeous shots|bildgewalt|bildsprache|bilder\b|kamera|visuell|optik/],
+  [
+    'Cinematography',
+    /cinematograph|visuals?\b|camera|gorgeous shots|bildgewalt|bildsprache|bilder\b|kamera|visuell|optik/,
+  ],
   ['Atmosphere', /atmosph|mood|stimmung|duster|duester/],
   ['Soundtrack', /soundtrack|film score|score\b|music\b|filmmusik|musik\b/],
   ['Plot twists', /(?:plot ?)?twists?\b|surprising ending|wendung|uberrasch|unvorhersehbar/],
@@ -47,7 +59,10 @@ const vocabulary = [
   ['Action', /action|fight scenes?|shootouts?|explosion|kampfsequenz|ballerei|schiesserei/],
   ['Adventure', /abenteuer|adventure/],
   ['Fantasy', /fantasy|fantasie/],
-  ['Romance', /romanti|romance|love stor|in love\b|true love|^love$|liebes|verlieb|(?:die|der|grosse|wahre) liebe\b|^liebe$/],
+  [
+    'Romance',
+    /romanti|romance|love stor|in love\b|true love|^love$|liebes|verlieb|(?:die|der|grosse|wahre) liebe\b|^liebe$/,
+  ],
   ['Friendship', /friends?\b|friendship|freundschaft|freunde\b/],
   ['Family', /family|familie|kids'? (?:film|movie)|kinderfilm|kinderserie|kinderkino/],
   ['Animation', /animat(?:ion|ed)|cartoon|zeichentrick|trickfilm/],
@@ -76,12 +91,16 @@ const vocabulary = [
   ['Martial arts', /martial arts|kampfsport/],
   ['Haunted houses', /haunted house|spukhaus/],
   ['Road trips', /road ?trip/],
-  ...('Drama Thriller Mystery Magic Intrigue Nostalgia Sports School Revenge Freedom Corruption Loss Nature ' +
-     'Loneliness Western Berlin Anime Trauma Philosophy Parody Teamwork Secrets Japan Childhood Morality ' +
-     'Isolation Rivalry Vampires Emancipation').split(' ').map(key => {
-       const words = [key, german[key]].filter(Boolean).map(fold)
-       return [key, new RegExp('(?:' + words.join('|') + ')s?\\b')]
-     }),
+  ...(
+    'Drama Thriller Mystery Magic Intrigue Nostalgia Sports School Revenge Freedom Corruption Loss Nature ' +
+    'Loneliness Western Berlin Anime Trauma Philosophy Parody Teamwork Secrets Japan Childhood Morality ' +
+    'Isolation Rivalry Vampires Emancipation'
+  )
+    .split(' ')
+    .map((key) => {
+      const words = [key, german[key]].filter(Boolean).map(fold)
+      return [key, new RegExp('(?:' + words.join('|') + ')s?\\b')]
+    }),
 ].map(([key, pattern]) => [key, new RegExp('\\b(?:' + pattern.source + ')')])
 
 // Preserve existing German catalogue tags while supporting English tag names.
@@ -91,7 +110,7 @@ for (const key of [...vocabulary.map(([key]) => key), 'Time', 'Multiverse', 'Tim
   if (german[key]) tagKeys.set(fold(german[key]), key)
 }
 tagKeys.set('plot twist', 'Plot twists')
-const tagKey = tag => tagKeys.get(fold(tag)) || genres[tag] || tag
+const tagKey = (tag) => tagKeys.get(fold(tag)) || genres[tag] || tag
 
 function motifs(text) {
   const found = new Map()
@@ -105,20 +124,38 @@ function motifs(text) {
 }
 
 function sentiment(text) {
-  const clause = text
-    .replace(/\b(?:not (?:only|bad|boring|annoying|terrible|enough)|too little|can not get enough of|do not mind|did not mind|nicht (?:nur|schlecht\w*|langweilig|nervig)|zu wenig)\b/g, 'good')
+  const clause = text.replace(
+    /\b(?:not (?:only|bad|boring|annoying|terrible|enough)|too little|can not get enough of|do not mind|did not mind|nicht (?:nur|schlecht\w*|langweilig|nervig)|zu wenig)\b/g,
+    'good',
+  )
   if (
-    /\b(?:not|no|never|neither|without|less|avoid|hated?|dislik\w*|sick of|tired of|could do without)\b/.test(clause) ||
-    /\b(?:too|overly|excessively) (?:much|many|long|slow|fast|loud|dark|violent|bloody|brutal|silly|cheesy|predictable|confusing)\b/.test(clause) ||
-    /\b(?:bad|weak|flat|wooden|awful|terrible|boring|tedious|dull|excessive|annoying|annoyed|predictable|disappoint\w*|dragged|overlong|unnecessary)\b/.test(clause) ||
+    /\b(?:not|no|never|neither|without|less|avoid|hated?|dislik\w*|sick of|tired of|could do without)\b/.test(
+      clause,
+    ) ||
+    /\b(?:too|overly|excessively) (?:much|many|long|slow|fast|loud|dark|violent|bloody|brutal|silly|cheesy|predictable|confusing)\b/.test(
+      clause,
+    ) ||
+    /\b(?:bad|weak|flat|wooden|awful|terrible|boring|tedious|dull|excessive|annoying|annoyed|predictable|disappoint\w*|dragged|overlong|unnecessary)\b/.test(
+      clause,
+    ) ||
     /\b(?:nicht|nichts|kein\w*|ohne|weniger|wenig fur|weder|nie)\b/.test(clause) ||
-    /\bzu (?:viel|lang|brutal|duster|blutig|traurig|schnell|albern|kitschig|heftig|laut|hektisch|dunkel|kompliziert|verwirrend)/.test(clause) ||
-    /\b(?:hass|nerv(?!enkitzel)|genervt|schlecht|stort|storen|gestort|langweilig|langatmig|schwach|enttausch|unnotig|uberflussig|ode\b|furchtbar|ubertrieb|doof|kitschig|missfiel|missfall|vorhersehbar|miserabel|holzern|flach|platt)/.test(clause)
-  ) return -1
+    /\bzu (?:viel|lang|brutal|duster|blutig|traurig|schnell|albern|kitschig|heftig|laut|hektisch|dunkel|kompliziert|verwirrend)/.test(
+      clause,
+    ) ||
+    /\b(?:hass|nerv(?!enkitzel)|genervt|schlecht|stort|storen|gestort|langweilig|langatmig|schwach|enttausch|unnotig|uberflussig|ode\b|furchtbar|ubertrieb|doof|kitschig|missfiel|missfall|vorhersehbar|miserabel|holzern|flach|platt)/.test(
+      clause,
+    )
+  )
+    return -1
   if (
-    /\b(?:lov\w*|liked?|enjoy\w*|great|good|more|excellent|wonderful|beautiful|amazing|brilliant|fantastic|stunning|perfect|best)\b/.test(clause) ||
-    /\b(?:lieb|mag\b|mocht|gefiel|gefall|toll|gut|grossartig|stark|fantastisch|mehr|super|genial|perfekt|begeistert|schon\b|klasse)/.test(clause)
-  ) return 1
+    /\b(?:lov\w*|liked?|enjoy\w*|great|good|more|excellent|wonderful|beautiful|amazing|brilliant|fantastic|stunning|perfect|best)\b/.test(
+      clause,
+    ) ||
+    /\b(?:lieb|mag\b|mocht|gefiel|gefall|toll|gut|grossartig|stark|fantastisch|mehr|super|genial|perfekt|begeistert|schon\b|klasse)/.test(
+      clause,
+    )
+  )
+    return 1
   return 0
 }
 
@@ -128,11 +165,17 @@ function noteSignals(text) {
     .replace(/\b(?:can't|cannot)\b/g, 'can not')
     .replace(/n't\b/g, ' not')
     .replace(/\b(?:instead of|rather than|statt)\b/g, 'but no')
-    .replace(/(?:,|&|\b(?:and|und)\b)\s*(?=(?:no|not|without|less|too much|kein\w*|nicht|ohne|weniger|zu viel)\b)/g, '.')
+    .replace(
+      /(?:,|&|\b(?:and|und)\b)\s*(?=(?:no|not|without|less|too much|kein\w*|nicht|ohne|weniger|zu viel)\b)/g,
+      '.',
+    )
     .split(/[.!?;:\n]|\b(?:but|however|though|although|yet|whereas|aber|doch|jedoch|sondern|dafur|obwohl)\b/)
   for (const clause of clauses) {
     // Let a trailing judgement apply to a list, e.g. "The music and dialogue were awful".
-    const parts = clause.split(/,|&|\b(?:and|or|und|oder)\b/).map(s => s.trim()).filter(Boolean)
+    const parts = clause
+      .split(/,|&|\b(?:and|or|und|oder)\b/)
+      .map((s) => s.trim())
+      .filter(Boolean)
     const signs = parts.map(sentiment)
     const first = signs.find(Boolean) || 1
     let previous = 0
@@ -230,7 +273,7 @@ function axes(row) {
       bands.set(genre === 'Science Fiction' ? 'Sci-Fi' : genre, weight)
     } else if (explicit) weight = 1.1
     else if (!labels.size) weight = features(row.item).weights.get(key)
-    else if (!person(key) && row.item.tags?.some(tag => tagKey(tag) === key)) weight = 0.42
+    else if (!person(key) && row.item.tags?.some((tag) => tagKey(tag) === key)) weight = 0.42
     else continue
     dimensions.set(key, weight)
     squared += weight * weight
@@ -426,7 +469,10 @@ function reason(match, conflict, source, total) {
     !person(match.key) &&
     !person(conflict.key)
   ) {
-    return t('“{topic}” fits your taste, “{other}” less so', { topic: label(match.key), other: label(conflict.key) })
+    return t('“{topic}” fits your taste, “{other}” less so', {
+      topic: label(match.key),
+      other: label(conflict.key),
+    })
   }
   if (!source) return t('From your notes · {topic}', { topic: label(match.key) })
   const { title } = source.item

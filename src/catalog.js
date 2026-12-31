@@ -1,4 +1,4 @@
-import { t as tr,locale,language } from './i18n.js'
+import { t as tr, locale, language } from './i18n.js'
 const cinemeta = 'https://v3-cinemeta.strem.io'
 const tmdb = () => 'https://tmdb.elfhosted.com/' + encodeURIComponent(JSON.stringify({ language: locale }))
 const german = {
@@ -27,7 +27,7 @@ const combined = {
   'Action & Adventure': ['Action', 'Adventure'],
   'War & Politics': ['War', 'History'],
 }
-export const translate = (g) => (language==='de' && g!=='Sci-Fi' ? german[g] || g : g)
+export const translate = (g) => (language === 'de' && g !== 'Sci-Fi' ? german[g] || g : g)
 export const isId = (id) => typeof id === 'string' && /^tt\d{7,10}$/.test(id)
 export function picture(id, kind) {
   return 'https://images.metahub.space/' + kind + '/medium/' + id + '/img'
@@ -72,7 +72,7 @@ async function request(path, signal, timeout = 11000) {
     credentials: 'omit',
     referrerPolicy: 'no-referrer',
   })
-  if (!res.ok) throw Error(tr('Catalog service returned HTTP {code}',{code:res.status}))
+  if (!res.ok) throw Error(tr('Catalog service returned HTTP {code}', { code: res.status }))
   return res.json()
 }
 export async function fetchTitle(id, type, signal) {
@@ -91,7 +91,7 @@ export async function fetchTitle(id, type, signal) {
 
 export async function query(type, { search = '', genre = '', page = 0, mode = 'top', year = 0 } = {}, signal) {
   const term = encodeURIComponent(search)
-  const localGenre=language==='de'?german[genre]||genre:genre==='Sci-Fi'?'Science Fiction':genre
+  const localGenre = language === 'de' ? german[genre] || genre : genre === 'Sci-Fi' ? 'Science Fiction' : genre
   const category =
     type === 'series'
       ? {
@@ -99,8 +99,7 @@ export async function query(type, { search = '', genre = '', page = 0, mode = 't
           Fantasy: 'Sci-Fi & Fantasy',
           Action: 'Action & Adventure',
           Adventure: 'Action & Adventure',
-        }[genre] ||
-        localGenre
+        }[genre] || localGenre
       : localGenre
   const filter = (g, n) =>
     [g ? 'genre=' + encodeURIComponent(g) : '', page ? 'skip=' + page * n : ''].filter(Boolean).join('&')

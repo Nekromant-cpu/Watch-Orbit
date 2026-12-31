@@ -10,6 +10,92 @@ const ids = (list) => list.map((x) => x.item.id)
 
 const sparse = (id, ...genres) => film(id, [], { genres })
 
+test('English is the default even for notes written in German', () => {
+  assert.equal(language, 'en')
+  assert.deepEqual(noteTags('Ich mag Zeitreisen und Musik, aber keine Gewalt.'), [
+    'Time travel',
+    'Soundtrack',
+    '− Violence',
+  ])
+  assert.deepEqual(noteTags('Zeitreisen und suspense, but no violence.'), [
+    'Time travel',
+    'Suspense',
+    '− Violence',
+  ])
+})
+
+test('English notes distinguish praise, negation, contractions and lists', () => {
+  assert.deepEqual(noteTags('I love the dark atmosphere and soundtrack, but not the violence.'), [
+    'Atmosphere',
+    'Soundtrack',
+    '− Violence',
+  ])
+  assert.deepEqual(noteTags("I didn't like the action or gore. The soundtrack wasn't bad."), [
+    '− Action',
+    '− Violence',
+    'Soundtrack',
+  ])
+  assert.deepEqual(noteTags('Dark humour and great characters, but the slow pacing annoyed me.'), [
+    'Dark humor',
+    'Characters',
+    '− Slow pacing',
+  ])
+  assert.deepEqual(noteTags('The music and dialogue were awful. I loved the cinematography.'), [
+    '− Soundtrack',
+    '− Dialogue',
+    'Cinematography',
+  ])
+  assert.deepEqual(noteTags('I can’t get enough of sci-fi. Not a fan of horror.'), ['Science fiction', '− Horror'])
+  assert.deepEqual(noteTags('Not enough dialogue. Too many plot twists and too much violence.'), [
+    'Dialogue',
+    '− Plot twists',
+    '− Violence',
+  ])
+  assert.deepEqual(noteTags('I love the acting and directing, but the movie was too long.'), [
+    'Acting',
+    'Direction',
+    '− Long runtime',
+  ])
+  assert.deepEqual(noteTags('I love this film.'), [])
+})
+
+test('Switching languages relabels cached features without changing the model or the original title', (context) => {
+  context.after(() => setLanguage('en'))
+  const items = [
+    film('Moon', ['Zeitreise'], { genres: ['Family'], directors: ['Kim West'] }),
+    film('Orbit', ['Time travel']),
+    film('Dark', ['Violence']),
+    film('Home', [], { directors: ['Kim West'] }),
+    film('Other'),
+  ]
+  const entries = { Moon: { rating: 10, note: 'I loved the time travel but hated the violence.' } }
+  const english = recommend(items, entries)
+  const [group] = interests(entries, items)
+  const find = (list, id) => list.find((row) => row.item.id === id).reason
+  assert.equal(group.label, 'Family')
+  assert.equal(find(english, 'Orbit'), 'Time travel · From your note on “Moon”')
+  assert.equal(find(english, 'Dark'), 'A weaker match · Violence')
+  assert.equal(find(english, 'Home'), 'Also by Kim West (“Moon”)')
+  assert.equal(find(english, 'Other'), 'Something outside your usual picks')
+  assert.equal(similar(items[0], [items[1]])[0].reason, 'Time travel')
+  assert.ok(taste(items, entries).includes('Time travel'))
+  setLanguage('de')
+  const german = recommend(items, entries)
+  const signature = (list) =>
+    list.map(({ item, score, sourceId, interestId }) => [item.id, score, sourceId, interestId])
+  assert.deepEqual(signature(german), signature(english))
+  assert.deepEqual(interests(entries, items), [{ ...group, label: 'Familie' }])
+  assert.equal(find(german, 'Orbit'), 'Zeitreise aus deiner Notiz zu „Moon“')
+  assert.equal(find(german, 'Dark'), 'Weniger passend für dich · Gewalt')
+  assert.equal(find(german, 'Home'), 'Wie „Moon“ von Kim West')
+  assert.equal(find(german, 'Other'), 'Eine Entdeckung abseits deiner Favoriten')
+  assert.equal(similar(items[0], [items[1]])[0].reason, 'Zeitreise')
+  assert.ok(taste(items, entries).includes('Zeitreise'))
+  assert.deepEqual(noteTags(entries.Moon.note), ['Zeitreise', '− Gewalt'])
+  setLanguage('en')
+  assert.deepEqual(recommend(items, entries), english)
+})
+
 test('Sparse IMDb ratings keep family movies and action movies in separate interests', () => {
   const kids = sparse('tt0000001', 'Animation', 'Family', 'Adventure')
   const action = sparse('tt0000002', 'Action', 'Thriller', 'Adventure')

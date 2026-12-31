@@ -67,7 +67,7 @@ async function load({ update = false, remember = true, automatic = false }, noti
       }
     }
   }
-  if(automatic)throw Error('Missing index')
+  if (automatic) throw Error('Missing index')
   const builder = createIndex()
   let bytes = 0,
     last = 0,

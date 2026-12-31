@@ -16,7 +16,7 @@ const movie = {
   runtime: '2h5min',
   year: '1999',
 }
-test('Deutsche Genres, Laufzeit, Bildherkunft, IMDb und JustWatch', () => {
+test('German genres, runtime, image origin, IMDb and JustWatch', () => {
   const t = normalize(movie)
   assert.equal(t.id, 'tt9999999')
   assert.deepEqual(t.genres, ['Adventure', 'Sci-Fi'])
@@ -29,7 +29,7 @@ test('Deutsche Genres, Laufzeit, Bildherkunft, IMDb und JustWatch', () => {
   assert.equal(esc('<img onerror="1">'), '&lt;img onerror=&quot;1&quot;&gt;')
   assert.equal(normalize({ ...movie, links: [], id: 'tt12/invalid' }), null)
 })
-test('Live-Suche löst IMDb-Links und vereinheitlicht doppelte Treffer', async (t) => {
+test('Search resolves IMDb links and removes duplicates', async (t) => {
   const urls = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     urls.push(url)
@@ -41,7 +41,7 @@ test('Live-Suche löst IMDb-Links und vereinheitlicht doppelte Treffer', async (
   assert.ok(urls.some((url) => url.includes('/meta/movie/tt9999999.json')))
   assert.ok(urls.some((url) => url.includes('Sch%C3%B6n%20%26%20Gut')))
 })
-test('Katalog wechselt bei Ausfall zu Cinemeta', async (t) => {
+test('Catalog fails over to Cinemeta', async (t) => {
   t.mock.method(globalThis, 'fetch', async (url) => {
     if (url.includes('elfhosted')) throw Error('timeout')
     return Response.json({

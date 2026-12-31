@@ -24,7 +24,7 @@ const firefox =
 
 // Executed in the add-on tab Firefox opens after temporary installation.
 async function exercise(expectedId, account) {
-  if (browser.runtime.id !== expectedId) throw Error('Unerwartete Erweiterung')
+  if (browser.runtime.id !== expectedId) throw Error('Unexpected extension')
   if (document.readyState === 'loading') {
     await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
   }
@@ -43,7 +43,7 @@ async function exercise(expectedId, account) {
       })
       const timer = setTimeout(() => {
         observer.disconnect()
-        reject(Error('Kein sichtbares Element für ' + selector))
+        reject(Error('No visible element for ' + selector))
       }, timeout)
       observer.observe(document.body, { childList: true, subtree: true, attributes: true })
     })
@@ -60,14 +60,14 @@ async function exercise(expectedId, account) {
     await click('nav:rated')
     const rated = await visible('[data-act="details:tt0816692"]')
     if (!rated.innerText.includes('9/10') || !rated.innerText.includes('Interstellar'))
-      throw Error('Falsche Testwertung')
+      throw Error('Incorrect test rating')
     await visible('[data-act="details:tt5753856"]')
     await click('note:tt0816692')
     const field = await visible('#note')
-    field.value = 'Ich mag Zeitreisen und Musik, aber keine Gewalt.'
+    field.value = 'I like time travel and music, but not violence.'
     field.dispatchEvent(new Event('input', { bubbles: true }))
     await click('submit:tt0816692')
-    if (!(await visible('#rated-results .why')).innerText.includes('Zeitreisen')) throw Error('Notiz fehlt')
+    if (!(await visible('#rated-results .why')).innerText.includes('time travel')) throw Error('Note is missing')
     return 'ok'
   }
   const title = (await visible('.hero h1', 35000)).textContent.trim()
@@ -82,7 +82,7 @@ async function exercise(expectedId, account) {
   await click('nav:graph')
   await visible('.space .cosmos-poster')
   const nodes = Number(document.querySelector('[data-total]').dataset.total)
-  if(nodes<=12)throw Error('Zu wenige Titel im Kosmos')
+  if (nodes <= 12) throw Error('Too few graph nodes')
   await click('nav:home')
   await visible('.hero h1')
   await click('search')
@@ -216,7 +216,7 @@ async function run() {
     const { contexts } = await command('browsingContext.getTree', { maxDepth: 0 })
     tab = contexts.find((c) => /^moz-extension:\/\/[^/]+\/index\.html$/.test(c.url))
   }
-  assert.ok(tab, 'Die Installation hat keinen Orbit-Tab geöffnet.')
+  assert.ok(tab, 'The extension did not open a Watch Orbit tab.')
   const result = await command('script.evaluate', {
     target: { context: tab.context },
     awaitPromise: true,
@@ -226,15 +226,15 @@ async function run() {
   if (account) {
     assert.equal(result.result.value, 'ok')
     assert.ok(reads > 0)
-    console.log('Firefox · Synthetisches IMDb-Konto, Film- und Serienwertung sowie Notiz geprüft')
+    console.log('Firefox · Synthetic IMDb account, movie and series ratings, and note verified')
     return
   }
   const { title, count, nodes, catalogues } = JSON.parse(result.result.value)
-  assert.ok(title && count && nodes, 'Startseite oder Filmkosmos ist leer.')
+  assert.ok(title && count && nodes, 'Empty home page or graph.')
   const service = catalogues.find((host) => ['tmdb.elfhosted.com', 'v3-cinemeta.strem.io'].includes(host))
-  assert.ok(service, 'Kein Live-Katalogabruf im neuen Profil.')
+  assert.ok(service, 'No live catalog requests in the new profile.')
   console.log(
-    `Firefox ${capabilities.browserVersion} · ${service} · „${title}“ · ${count} Karten · ${nodes} Knoten · Suche geöffnet`,
+    `Firefox ${capabilities.browserVersion} · ${service} · „${title}“ · ${count} cards · ${nodes} nodes · search opened`,
   )
 }
 
@@ -243,10 +243,10 @@ try {
     failed.promise,
     run(),
     exited.then(([code]) => {
-      throw Error('Firefox vorzeitig beendet mit Code ' + code)
+      throw Error('Firefox exited early with code ' + code)
     }),
     sleep(95000, null, { ref: false }).then(() => {
-      throw Error('Firefox-Test nach 95 Sekunden abgebrochen')
+      throw Error('Firefox test timed out after 95 seconds')
     }),
   ])
 } finally {

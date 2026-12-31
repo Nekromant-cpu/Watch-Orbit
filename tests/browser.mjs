@@ -1,4 +1,5 @@
 import { chromium } from 'playwright-core'
+import { fixtures } from './fixtures.mjs'
 import { resolve } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -16,7 +17,11 @@ const ctx = await chromium.launchPersistentContext('', {
   channel: process.env.BROWSER || 'chromium',
   headless: true,
   viewport: { width: 1440, height: 940 },
-  args: ['--disable-extensions-except=' + root, '--load-extension=' + root],
+  args: [
+    '--disable-extensions-except=' + root,
+    '--load-extension=' + root,
+    ...(process.env.FIXTURES ? ['--host-resolver-rules=MAP * ~NOTFOUND'] : []),
+  ],
 })
 const errors = []
 ctx.on('page', (p) =>
@@ -32,6 +37,7 @@ try {
     (await ctx.newPage())
   if (page.url() !== path) await page.goto(path)
   page.setDefaultTimeout(22000)
+  const checkCatalog = process.env.FIXTURES ? await fixtures(ctx, page) : null
   page.on('console', (m) => {
     if (m.type() === 'error') console.log(m.text().slice(0, 140), m.location().url.split('?')[0])
   })
@@ -41,6 +47,7 @@ try {
       .first()
       .click()
   const shot = async (label) => {
+    if (process.env.FIXTURES) return
     await page.evaluate(async () => {
       await document.fonts.ready
       await Promise.all(
@@ -57,6 +64,7 @@ try {
   }
   if (!process.env.ACCOUNT_TEST) {
     await page.waitForSelector('.hero h1', { timeout: 44000 })
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en')
     await shot('home')
     console.log('Online:', await page.locator('.hero h1').innerText())
     await click('hero:next')
@@ -92,7 +100,7 @@ try {
     await page.setViewportSize({ width: 1440, height: 940 })
     await click('nav:home')
     await click('search')
-    await page.fill('#search', 'Der Pate')
+    await page.fill('#search', 'The Godfather')
     await page.waitForSelector('#results [data-act="details:tt0068646"]')
     await page.click('#results [data-act="details:tt0068646"]')
     await page.waitForSelector('dialog a[href="https://www.imdb.com/title/tt0068646/"]')
@@ -101,7 +109,7 @@ try {
     await shot('mobile')
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390)
     await page.setViewportSize({ width: 1440, height: 940 })
-    console.log('Graph, Live-Suche, Filter und Details OK')
+    console.log('Graph, live search, filters and details OK')
   }
 
   let current = 9,
@@ -128,7 +136,7 @@ try {
     }),
   )
   await ctx.route('https://www.imdb.com/title/**', (r) =>
-    r.fulfill({ contentType: 'text/html', body: 'Testkonto' }),
+    r.fulfill({ contentType: 'text/html', body: 'Test account' }),
   )
   await ctx.route('https://api.graphql.imdb.com/**', (r) => {
     const headers = {
@@ -182,8 +190,8 @@ try {
   await shot('personal')
   await click('nav:rated')
   await click('note:tt0816692')
-  await page.fill('#note', 'Ich mag Zeitreisen und Musik, aber keine Gewalt.')
-  assert.match(await page.locator('#note-tags').innerText(), /Zeitreise/)
+  await page.fill('#note', 'I like time travel and music, but not violence.')
+  assert.match(await page.locator('#note-tags').innerText(), /Time travel/)
   await click('submit:tt0816692')
   await page.waitForSelector('#rated-results .why')
   await click('details:tt0816692')
@@ -200,20 +208,32 @@ try {
   await click('close')
   const rated = page.locator('[data-act="details:tt0816692"]')
   assert.match(await rated.innerText(), /6\/10/)
-  assert.match(await rated.innerText(), /Zeitreisen/)
+  assert.match(await rated.innerText(), /time travel/)
   assert.ok(reads >= 2)
   user = 'ur87654321'
   await page.reload()
   await page.waitForSelector('.signal.green')
   await click('nav:rated')
-  assert.doesNotMatch(await rated.innerText(), /Zeitreisen/)
+  assert.doesNotMatch(await rated.innerText(), /time travel/)
   user = 'ur12345678'
   await page.reload()
   await page.waitForSelector('.signal.green')
   await click('nav:rated')
-  assert.match(await rated.innerText(), /Zeitreisen/)
+  assert.match(await rated.innerText(), /time travel/)
+  await click('settings')
+  await page.selectOption('#language', 'de')
+  await page.waitForSelector('html[lang=de]')
+  assert.equal(await page.locator('[data-act="nav:rated"]').innerText(), 'Bewertungen')
+  await page.reload()
+  await page.waitForSelector('html[lang=de] .signal.green')
+  await click('settings')
+  await page.selectOption('#language', 'en')
+  await page.waitForSelector('html[lang=en] .signal.green')
+  assert.equal(await page.locator('[data-act="nav:rated"]').innerText(), 'Ratings')
+  await click('close')
+  if (checkCatalog) await checkCatalog(click)
   assert.deepEqual(errors, [])
-  console.log('IMDb-Testkonto, Wertungswechsel, Notiz und erneutes Öffnen OK')
+  console.log('IMDb test account, updated rating, note and reload OK')
 } finally {
   await ctx.close()
 }
