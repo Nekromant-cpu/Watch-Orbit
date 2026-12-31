@@ -1,7 +1,18 @@
 {
   "addons": {
     "orbit@movie-discovery.local": {
-      "updates": []
+      "updates": [
+        {
+          "version": "1.2.0",
+          "update_link": "https://github.com/Nekromant-cpu/Watch-Orbit/releases/download/v1.2.0/Watch-Orbit-firefox.xpi",
+          "update_hash": "sha256:98d6a0ecc68cba5db84b43b2e2633b6b8381d9967ae2a065f6d85cf38baec7da",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "140.0"
+            }
+          }
+        }
+      ]
     }
   }
 }
