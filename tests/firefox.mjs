@@ -1,0 +1,263 @@
+// Run after the extension build with node tests/firefox.mjs (Node 22+).
+// ACCOUNT_TEST=1 selects the synthetic IMDb flow instead of the live catalogue.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+
+const extension = fileURLToPath(new URL('../dist/firefox/', import.meta.url))
+const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'))
+const id = 'orbit@movie-discovery.local'
+const account = process.env.ACCOUNT_TEST === '1'
+assert.equal(manifest.browser_specific_settings.gecko.id, id)
+const firefox =
+  process.env.FIREFOX_BIN ||
+  {
+    win32: join(process.env.ProgramFiles || 'C:/Program Files', 'Mozilla Firefox', 'firefox.exe'),
+    darwin: '/Applications/Firefox.app/Contents/MacOS/firefox',
+  }[process.platform] ||
+  'firefox'
+
+// Executed in the add-on tab Firefox opens after temporary installation.
+async function exercise(expectedId, account) {
+  if (browser.runtime.id !== expectedId) throw Error('Unerwartete Erweiterung')
+  if (document.readyState === 'loading') {
+    await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
+  }
+  async function visible(selector, timeout = 10000) {
+    const node = () => [...document.querySelectorAll(selector)].find((el) => el.getClientRects().length)
+    const current = node()
+    if (current) return current
+    return new Promise((resolve, reject) => {
+      const observer = new MutationObserver(() => {
+        const element = node()
+        if (element) {
+          observer.disconnect()
+          clearTimeout(timer)
+          resolve(element)
+        }
+      })
+      const timer = setTimeout(() => {
+        observer.disconnect()
+        reject(Error('Kein sichtbares Element für ' + selector))
+      }, timeout)
+      observer.observe(document.body, { childList: true, subtree: true, attributes: true })
+    })
+  }
+  const click = async (action) => (await visible('[data-act="' + action + '"]')).click()
+  if (account) {
+    if (!document.querySelector('.signal.green')) {
+      await visible('.signal:not(.loading)', 8000)
+      if (!document.querySelector('.signal.green')) {
+        await click('settings')
+        throw Error((await visible('.settings p')).innerText)
+      }
+    }
+    await click('nav:rated')
+    const rated = await visible('[data-act="details:tt0816692"]')
+    if (!rated.innerText.includes('9/10') || !rated.innerText.includes('Interstellar'))
+      throw Error('Falsche Testwertung')
+    await visible('[data-act="details:tt5753856"]')
+    await click('note:tt0816692')
+    const field = await visible('#note')
+    field.value = 'Ich mag Zeitreisen und Musik, aber keine Gewalt.'
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+    await click('submit:tt0816692')
+    if (!(await visible('#rated-results .why')).innerText.includes('Zeitreisen')) throw Error('Notiz fehlt')
+    return 'ok'
+  }
+  const title = (await visible('.hero h1', 35000)).textContent.trim()
+  const cards = '.card [data-act^="details:tt"]'
+  await visible(cards)
+  const count = document.querySelectorAll(cards).length
+  const catalogues = performance
+    .getEntriesByType('resource')
+    .filter((r) => /\/catalog\/(movie|series)\//.test(r.name))
+    .filter((r) => !r.responseStatus || (r.responseStatus >= 200 && r.responseStatus < 300))
+    .map((r) => new URL(r.name).hostname)
+  await click('nav:graph')
+  await visible('.space .cosmos-poster')
+  const nodes = Number(document.querySelector('[data-total]').dataset.total)
+  if(nodes<=12)throw Error('Zu wenige Titel im Kosmos')
+  await click('nav:home')
+  await visible('.hero h1')
+  await click('search')
+  await visible('#search')
+  return JSON.stringify({ title, count, nodes, catalogues })
+}
+
+const root = resolve(tmpdir())
+const profile = await mkdtemp(join(root, 'orbit-firefox-'))
+const child = spawn(
+  firefox,
+  ['--headless', '--no-remote', '--profile', profile, '--remote-debugging-port', '0', 'about:blank'],
+  {
+    windowsHide: true,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    // Firefox requires this opt-in to inspect moz-extension: tabs. Only this
+    // isolated process receives it. No profile preferences or signature changes.
+    env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
+  },
+)
+const exited = once(child, 'exit')
+let socket,
+  serial = 0
+let reads = 0
+const failed = Promise.withResolvers()
+
+async function intercept({ request, isBlocked }) {
+  if (!isBlocked) return
+  const { hostname, pathname } = new URL(request.url)
+  let body = '',
+    headers = {}
+  if (hostname === 'www.imdb.com' && pathname === '/list/ratings/') {
+    await sleep(350) // Exercise the tab lifecycle before its URL becomes available.
+    const account = { userId: 'ur12345678' }
+    const props = { pageProps: { requestContext: { sidecar: { account } } } }
+    body =
+      '<!doctype html><html><body>Orbit<script id="__NEXT_DATA__" type="application/json">' +
+      JSON.stringify({ props }) +
+      '</script></body></html>'
+    headers['content-type'] = 'text/html'
+  } else if (hostname === 'api.graphql.imdb.com') {
+    headers = {
+      'content-type': 'application/json',
+      'access-control-allow-origin': 'https://www.imdb.com',
+      'access-control-allow-credentials': 'true',
+      'access-control-allow-methods': 'POST, OPTIONS',
+      'access-control-allow-headers': 'x-imdb-client-name,x-imdb-user-country,x-imdb-user-language,content-type',
+    }
+    if (request.method === 'POST') {
+      reads++
+      const edges = [
+        ['tt0816692', 'Interstellar', 9],
+        ['tt5753856', 'Dark', 8],
+      ].map(([id, text, value]) => ({
+        node: {
+          title: {
+            id,
+            titleText: { text },
+            titleType: { id: text === 'Dark' ? 'tvSeries' : 'movie', isSeries: text === 'Dark' },
+          },
+          userRating: { value, date: '2025-01-02' },
+        },
+      }))
+      body = JSON.stringify({ data: { userRatings: { total: edges.length, edges } } })
+    }
+  }
+  const bytes = (value) => ({ type: 'string', value })
+  await command('network.provideResponse', {
+    request: request.request,
+    statusCode: 200,
+    body: bytes(body),
+    headers: Object.entries(headers).map(([name, value]) => ({ name, value: bytes(value) })),
+  })
+}
+
+async function command(method, params = {}) {
+  const id = ++serial
+  socket.send(JSON.stringify({ id, method, params }))
+  for (;;) {
+    const [event] = await once(socket, 'message')
+    const reply = JSON.parse(event.data)
+    if (reply.id !== id) continue
+    if (reply.error) throw Error(method + ' · ' + reply.message)
+    return reply.result
+  }
+}
+
+async function run() {
+  const endpoint = await new Promise((resolve) => {
+    let tail = ''
+    const read = (chunk) => {
+      tail = (tail + chunk).slice(-2000)
+      const url = tail.match(/WebDriver BiDi listening on (ws:\/\/127\.0\.0\.1:\d+)\s/)
+      if (url) resolve(url[1])
+    }
+    child.stderr.on('data', read)
+    child.stdout.on('data', read)
+  })
+  socket = new WebSocket(endpoint + '/session')
+  await once(socket, 'open')
+  // Fail closed even if interception stops. Only public catalogue and image
+  // services may bypass the unreachable loopback proxy in the synthetic run.
+  const proxy = {
+    proxyType: 'manual',
+    sslProxy: '127.0.0.1:1',
+    httpProxy: '127.0.0.1:1',
+    noProxy: ['tmdb.elfhosted.com', 'v3-cinemeta.strem.io', 'images.metahub.space', 'image.tmdb.org'],
+  }
+  const { capabilities } = await command('session.new', {
+    capabilities: { alwaysMatch: account ? { proxy } : {} },
+  })
+  assert.equal(capabilities['moz:headless'], true)
+  if (account) {
+    assert.equal(capabilities.proxy.sslProxy, proxy.sslProxy)
+    socket.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data)
+      if (message.method === 'network.beforeRequestSent') intercept(message.params).catch(failed.reject)
+    })
+    await command('session.subscribe', { events: ['network.beforeRequestSent'] })
+    await command('network.addIntercept', {
+      phases: ['beforeRequestSent'],
+      urlPatterns: ['www.imdb.com', 'api.graphql.imdb.com'].map((hostname) => ({ type: 'pattern', hostname })),
+    })
+  }
+  const installed = await command('webExtension.install', { extensionData: { type: 'path', path: extension } })
+  assert.equal(installed.extension, id)
+
+  let tab
+  for (let i = 0; i < 10 && !tab; i++) {
+    await sleep(500)
+    const { contexts } = await command('browsingContext.getTree', { maxDepth: 0 })
+    tab = contexts.find((c) => /^moz-extension:\/\/[^/]+\/index\.html$/.test(c.url))
+  }
+  assert.ok(tab, 'Die Installation hat keinen Orbit-Tab geöffnet.')
+  const result = await command('script.evaluate', {
+    target: { context: tab.context },
+    awaitPromise: true,
+    expression: '(' + exercise.toString() + ')(' + JSON.stringify(id) + ',' + account + ')',
+  })
+  if (result.type === 'exception') throw Error(result.exceptionDetails.text)
+  if (account) {
+    assert.equal(result.result.value, 'ok')
+    assert.ok(reads > 0)
+    console.log('Firefox · Synthetisches IMDb-Konto, Film- und Serienwertung sowie Notiz geprüft')
+    return
+  }
+  const { title, count, nodes, catalogues } = JSON.parse(result.result.value)
+  assert.ok(title && count && nodes, 'Startseite oder Filmkosmos ist leer.')
+  const service = catalogues.find((host) => ['tmdb.elfhosted.com', 'v3-cinemeta.strem.io'].includes(host))
+  assert.ok(service, 'Kein Live-Katalogabruf im neuen Profil.')
+  console.log(
+    `Firefox ${capabilities.browserVersion} · ${service} · „${title}“ · ${count} Karten · ${nodes} Knoten · Suche geöffnet`,
+  )
+}
+
+try {
+  await Promise.race([
+    failed.promise,
+    run(),
+    exited.then(([code]) => {
+      throw Error('Firefox vorzeitig beendet mit Code ' + code)
+    }),
+    sleep(95000, null, { ref: false }).then(() => {
+      throw Error('Firefox-Test nach 95 Sekunden abgebrochen')
+    }),
+  ])
+} finally {
+  if (socket?.readyState === WebSocket.OPEN) {
+    socket.send(JSON.stringify({ id: ++serial, method: 'browser.close', params: {} }))
+  }
+  if (!(await Promise.race([exited.catch(() => true), sleep(5000, false, { ref: false })]))) {
+    child.kill()
+    await exited
+  }
+  socket?.close()
+  assert.equal(dirname(profile), root)
+  await rm(profile, { recursive: true, force: true, maxRetries: 5 })
+}
