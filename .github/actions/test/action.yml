@@ -1,0 +1,27 @@
+name: Test Watch Orbit
+description: Build the two extension packages and run the same checks before and after a merge.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '24'
+        package-manager-cache: false
+    - name: Install locked dependencies and run unit tests
+      shell: bash
+      run: |
+        npm ci
+        npm test
+        npm run build
+    - name: Exercise the Chromium extension with synthetic accounts and a sample catalog
+      shell: bash
+      env:
+        FIXTURES: '1'
+      run: |
+        npx playwright-core install --with-deps chromium --no-shell
+        node tests/browser.mjs
+    - name: Exercise the Firefox extension with a synthetic account
+      shell: bash
+      env:
+        ACCOUNT_TEST: '1'
+      run: node tests/firefox.mjs
