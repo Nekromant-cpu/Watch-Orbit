@@ -93,6 +93,24 @@ let firstLoad = true,
   refreshQueued = false
 const entryCount = () => Object.keys(entries).length
 const item = (id) => catalog.get(id) || lookup.get(id) || indexPicks.get(id) || graphItems.get(id)
+// Live provider results and the account query can arrive in either order.
+// Prefer the finer IMDb genres without dropping localized descriptions or artwork.
+function storeTitle(title) {
+  const rated = entries[title.id] && lookup.get(title.id)
+  catalog.set(
+    title.id,
+    rated
+      ? {
+          ...title,
+          cast: rated.cast?.length ? rated.cast : title.cast,
+          directors: rated.directors?.length ? rated.directors : title.directors,
+          genres: rated.genres.length ? rated.genres : title.genres,
+          broad: rated.genres.length ? [] : title.broad,
+          runtime: rated.runtime || title.runtime,
+        }
+      : title,
+  )
+}
 const titles = () =>
   unique([
     ...indexPicks.values(),
@@ -131,13 +149,13 @@ async function loadPage(type, params) {
       .sort(([a], [b]) => a.localeCompare(b)),
   )
   const requestedLocale = locale
-  const key = JSON.stringify([type, params])
+  const key = JSON.stringify([requestedLocale, type, params])
   if (!pages.has(key)) {
     pages.set(
       key,
       query(type, params)
         .then((results) => {
-          if (requestedLocale === locale) for (const t of results) if (!catalog.has(t.id)) catalog.set(t.id, t)
+          if (requestedLocale === locale) for (const t of results) if (!catalog.has(t.id)) storeTitle(t)
           return results
         })
         .catch((err) => {
@@ -152,6 +170,7 @@ function requests(params) {
   return (format === 'all' ? ['movie', 'series'] : [format]).map((type) => loadPage(type, params))
 }
 async function loadInitial() {
+  const requestedLocale = locale
   waiting = true
   render()
   // Live trending shows and popular films, with a second shelf from a rotating year.
@@ -163,6 +182,7 @@ async function loadInitial() {
     loadPage('movie', { year }),
     loadPage('series', { year }),
   ])
+  if (requestedLocale !== locale) return
   feedError = catalog.size === 0
   waiting = false
   render()
@@ -204,10 +224,18 @@ async function discover(includeLive = true) {
 }
 function clearPersonal() {
   generation++
+  if (accountID && ['note', 'details', 'search'].includes(view)) close()
+  rawCount = 0
+  ratedQuery = ''
+  ratedLimit = 36
+  graphView = {}
+  sectionJob++
+  section = null
+  graphItems.clear()
+  if (graphMode === 'all' && atlas.ready) queueMicrotask(() => openSection([]))
   for (const id of Object.keys(entries)) if (!searched.has(id)) lookup.delete(id)
   indexPicks.clear()
   entries = {}
-  rawCount = 0
   accountID = ''
   interest = ''
   history = []
@@ -236,16 +264,6 @@ async function refreshAccount() {
     for (const r of result.ratings) {
       const t = r.item
       lookup.set(t.id, t)
-      const found = catalog.get(t.id)
-      if (found)
-        catalog.set(t.id, {
-          ...found,
-          cast: t.cast?.length ? t.cast : found.cast,
-          directors: t.directors?.length ? t.directors : found.directors,
-          genres: t.genres.length ? t.genres : found.genres,
-          broad: t.genres.length ? [] : found.broad,
-        })
-
       next[r.item.id] = {
         rating: r.rating,
         updated: r.updated,
@@ -253,12 +271,12 @@ async function refreshAccount() {
       }
     }
     const changed =
-      (accountID && accountID !== result.user) ||
       Object.keys(next).length !== entryCount() ||
       Object.keys(next).some(
         (id) => previous[id]?.rating !== next[id].rating || previous[id]?.note !== next[id].note,
       )
     entries = next
+    for (const id of Object.keys(entries)) if (catalog.has(id)) storeTitle(catalog.get(id))
     account = 'ok'
     accountID = result.user
     if (!firstLoad && changed) toast(tr('Your IMDb ratings are up to date.'))
@@ -320,7 +338,7 @@ function render() {
     main.innerHTML = '<div class="state">' + empty('Orbit', tr('Loading movies and series …'), '') + '</div>'
     return
   }
-  if (feedError && !catalog.size) {
+  if (feedError && !catalog.size && !ranked.length) {
     main.innerHTML =
       '<div class="state">' +
       empty(
@@ -564,7 +582,7 @@ async function loadIndex(options = {}) {
   const job = activateIndex(options, updateIndexProgress)
   refreshIndexUI()
   await job
-  if (atlas.ready) {
+  if (atlas.ready && !atlas.error && !atlas.loading) {
     discover(false)
     if (graphMode === 'all') await openSection([])
     if (!options.automatic)
@@ -755,7 +773,7 @@ async function showDetails(id, expand = true) {
     const token = dialogToken
     try {
       const data = await fetchTitle(id, t.type)
-      catalog.set(id, data)
+      storeTitle(data)
       if (dialogToken === token) draw(data)
     } catch {
       /* The rating and IMDb links work without additional metadata. */
@@ -984,13 +1002,17 @@ async function act(action) {
       return loadIndex()
     case 'updateIndex':
       return loadIndex({ update: true })
-    case 'cancelIndex':
+    case 'cancelIndex': {
+      const restore = atlas.ready && atlas.saved
       sectionJob++
       cancelIndex()
       indexPicks.clear()
+      graphItems.clear()
       section = null
       refreshIndexUI()
+      if (restore) return loadIndex({ automatic: true })
       return
+    }
     case 'forgetIndex':
       sectionJob++
       await forgetIndex()

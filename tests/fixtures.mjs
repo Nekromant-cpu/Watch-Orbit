@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 // Synthetic provider data only. Host resolution is disabled in this Chromium profile.
 export async function fixtures(context, page) {
   let version = 1
+  let broken = false
   const datasets = []
   const values = Array.from({ length: 2504 }, (_, i) => 'tt' + (9000000 + i))
   const payloads = {
@@ -36,7 +37,8 @@ export async function fixtures(context, page) {
       return r.fulfill({
         headers: { ...headers, 'last-modified': 'Tue, 0' + version + ' Dec 2026 12:00:00 GMT' },
         contentType: 'application/octet-stream',
-        body: method === 'HEAD' ? '' : payloads[part],
+        body:
+          method === 'HEAD' ? '' : broken && part === 'basics' ? payloads.basics.subarray(0, 200) : payloads[part],
       })
     }
     if (['tmdb.elfhosted.com', 'v3-cinemeta.strem.io'].includes(url.hostname)) {
@@ -99,6 +101,13 @@ export async function fixtures(context, page) {
     await click('nav:graph')
     await page.waitForSelector('[data-act=updateIndex]')
     assert.deepEqual(datasets, ['GET ratings', 'GET basics', 'HEAD basics'])
+    broken = true
+    await click('updateIndex')
+    await page.locator('.index-state').filter({ hasText: 'Could not load' }).waitFor()
+    await click('mode:all')
+    await page.waitForSelector('[data-total="2504"]')
+    await page.waitForSelector('#branch')
+    broken = false
     await click('updateIndex')
     await page.waitForSelector('[data-progress]', { state: 'detached' })
     await click('settings')
@@ -107,6 +116,8 @@ export async function fixtures(context, page) {
     await click('forgetIndex')
     await page.waitForSelector('.settings [data-act=loadIndex]')
     await click('close')
-    console.log('Catalog opt-in, navigation, index search, online version check, manual update and removal OK')
+    console.log(
+      'Catalog opt-in, navigation, index search, version check, interrupted update, retry and removal OK',
+    )
   }
 }
