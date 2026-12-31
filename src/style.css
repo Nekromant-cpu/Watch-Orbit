@@ -1206,6 +1206,17 @@ textarea {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
+.notes-transfer {
+  margin: 20px 0;
+}
+.notes-transfer summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.notes-transfer .actions {
+  flex-wrap: wrap;
+  gap: 15px;
+}
 .settings .danger {
   margin: 8px 0 0;
 }

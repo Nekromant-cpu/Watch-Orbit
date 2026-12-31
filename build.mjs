@@ -2,6 +2,10 @@ import { build } from 'esbuild'
 import { readFileSync as read, writeFileSync as write, mkdirSync } from 'node:fs'
 import { zipSync } from 'fflate'
 import sharp from 'sharp'
+import { addonId, updateURL, archive } from './release/config.mjs'
+
+const storeBuild = process.argv.includes('--store')
+const destination = storeBuild ? 'dist/store' : 'dist'
 
 // Stable extension IDs keep storage.sync associated with the same add-on across devices.
 const publicKey =
@@ -58,17 +62,22 @@ for (const [target, options] of Object.entries({
     background: { scripts: ['background.js'] },
     browser_specific_settings: {
       gecko: {
-        id: 'orbit@movie-discovery.local',
+        id: addonId,
+        ...(storeBuild ? {} : { update_url: updateURL }),
         strict_min_version: '140.0',
         data_collection_permissions: { required: ['searchTerms', 'websiteContent', 'websiteActivity'] },
       },
     },
   },
-  chromium: { background: { service_worker: 'background.js' }, key: publicKey, minimum_chrome_version: '121' },
+  chromium: {
+    background: { service_worker: 'background.js' },
+    ...(storeBuild ? {} : { key: publicKey }),
+    minimum_chrome_version: '121',
+  },
 })) {
   const files = { ...common, 'manifest.json': Buffer.from(JSON.stringify({ ...manifest, ...options }, null, 2)) }
-  mkdirSync('dist/' + target, { recursive: true })
-  for (const [name, data] of Object.entries(files)) write('dist/' + target + '/' + name, data)
-  write('dist/Watch-Orbit-' + target + '.zip', zipSync(files))
+  mkdirSync(destination + '/' + target, { recursive: true })
+  for (const [name, data] of Object.entries(files)) write(destination + '/' + target + '/' + name, data)
+  write(destination + '/' + archive(target), zipSync(files, { mtime: new Date(2000, 0, 1) }))
   console.log('Watch Orbit · ' + target)
 }

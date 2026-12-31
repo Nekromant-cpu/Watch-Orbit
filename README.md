@@ -4,7 +4,17 @@ A browser extension that turns your IMDb ratings into movie and TV recommendatio
 
 Watch Orbit uses one source tree for all three browsers. It starts in English and requires an internet connection. Choose **IMDb → Language → Deutsch** for German. The JustWatch region is independent of the interface language.
 
-## Getting started
+## Firefox installation and updates
+
+Check [GitHub Releases](https://github.com/Nekromant-cpu/Watch-Orbit/releases) for a stable release containing **Watch-Orbit-firefox.xpi**. A permanent installation requires the Mozilla-signed XPI. Until that file is available, the development build below is temporary.
+
+1. If you have personal notes in the temporary extension, reload the current development build in `about:debugging` before restarting Firefox. In Watch Orbit, open **IMDb → Move personal notes → Save notes**. Store the file privately. It contains readable notes and title IDs, with no ratings.
+2. Restart Firefox to end the temporary installation. Download the signed XPI from the release. In `about:addons`, use the gear menu and **Install Add-on From File** if Firefox has not already prompted you to install it.
+3. Keep automatic updates enabled for Watch Orbit. When signed in to the same IMDb account, check your notes. If needed, use **Restore notes** to add missing notes. Existing notes are preserved. The optional public title index may need to be downloaded again.
+
+Firefox periodically checks the [update feed](https://raw.githubusercontent.com/Nekromant-cpu/Watch-Orbit/firefox-updates/updates.json) for higher, compatible versions. For an immediate check, use **Check for Updates** in `about:addons`. A permissions change may require your approval. The normal update process is independent of the optional movie catalog download.
+
+## Development installation
 
 Use Node.js 22.16 or later. From the project root, run
 
@@ -19,7 +29,7 @@ npm run build
 | Chrome | Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/chromium`. |
 | Edge | Open `edge://extensions`, enable **Developer mode**, choose **Load unpacked** and select `dist/chromium`. |
 
-The build also creates `dist/Watch-Orbit-firefox.zip` and `dist/Watch-Orbit-chromium.zip`. Firefox removes temporary installations when it restarts. A persistent installation in standard Firefox requires [Mozilla signing](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/). These packages are unsigned.
+The build also creates `dist/Watch-Orbit-firefox.zip` and `dist/Watch-Orbit-chromium.zip`. These local development packages are unsigned. The Firefox signing process runs separately on the protected branch. Chrome and Edge use manual updates for unpacked installations.
 
 For an existing unpacked installation, rebuild in the same folder and use **Reload** in the extension manager. Reopen Watch Orbit from its toolbar icon. Avoid removing the extension if you want to keep local notes.
 
@@ -66,7 +76,7 @@ Install Chromium for the browser test with `npx playwright-core install chromium
 
 Set `FIXTURES=1` for the synthetic Chromium suite, which also verifies catalog updates and removal. Set `ACCOUNT_TEST=1` for the synthetic Firefox account test. Other browser runs use live catalog services. The optional `node tests/index-live.mjs` downloads the public datasets into a disposable browser profile and measures the full index build.
 
-See [architecture](docs/architecture.md), [privacy and security](SECURITY.md), [contributing](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY.md).
+See [releasing and signing](docs/releases.md), [reproducing the Mozilla build](BUILD.md), [architecture](docs/architecture.md), [privacy and security](SECURITY.md), [contributing](CONTRIBUTING.md) and [third-party notices](THIRD_PARTY.md).
 
 Information courtesy of IMDb (https://www.imdb.com). Used with permission.
 

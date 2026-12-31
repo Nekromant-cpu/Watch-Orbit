@@ -1,4 +1,13 @@
 export default {
+  'Move personal notes': 'Persönliche Notizen übertragen',
+  'Keep this file private. It contains readable notes and title IDs. Restore only adds missing notes for this account.':
+    'Die Datei enthält lesbare Notizen und Titel-IDs. Bewahre sie privat auf. Die Wiederherstellung ergänzt nur fehlende Notizen für dieses Konto.',
+  'Save notes': 'Notizen sichern',
+  'Restore notes': 'Notizen wiederherstellen',
+  'No notes to save.': 'Keine Notizen zum Sichern vorhanden.',
+  'No missing notes.': 'Alle Notizen sind bereits vorhanden.',
+  'Missing notes restored.': 'Fehlende Notizen wiederhergestellt.',
+  'Check the notes file, account and available sync storage.': 'Prüfe Datei, Konto und verfügbaren Sync-Speicher.',
   All: 'Alle',
   Movies: 'Filme',
   'TV series': 'Serien',

@@ -497,7 +497,7 @@ function setting(id, label, current, options) {
   )
 }
 
-export function settings(region, status, count, progress, total, indexOptions = '') {
+export function settings(region, status, count, progress, total, indexOptions = '', version = '') {
   return (
     '<div class="body settings"><h2 id="modal-heading">' +
     esc(tr('IMDb and settings')) +
@@ -517,6 +517,20 @@ export function settings(region, status, count, progress, total, indexOptions = 
       at: tr('Austria'),
       ch: tr('Switzerland'),
     }) +
+    (status === 'ok'
+      ? '<details class="notes-transfer"><summary>' +
+        tr('Move personal notes') +
+        '</summary><p>' +
+        tr(
+          'Keep this file private. It contains readable notes and title IDs. Restore only adds missing notes for this account.',
+        ) +
+        '</p><div class="actions"><button class="text-btn" data-act="backupNotes">' +
+        tr('Save notes') +
+        '</button>' +
+        '<button class="text-btn" data-act="restoreNotes">' +
+        tr('Restore notes') +
+        '</button></div><input hidden type="file" id="notes-file" accept=".json,application/json"></details>'
+      : '') +
     indexOptions +
     '<h3>' +
     esc(tr('How Watch Orbit uses your data')) +
@@ -543,6 +557,8 @@ export function settings(region, status, count, progress, total, indexOptions = 
     '</p>' +
     '<p class="hint">Information courtesy of IMDb (https://www.imdb.com). Used with permission. This product uses the TMDB API but is not endorsed or certified by TMDB. ' +
     link('LICENSES.txt', esc(tr('Licenses'))) +
+    ' · Watch Orbit ' +
+    esc(version) +
     '</p></div>'
   )
 }

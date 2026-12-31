@@ -13,6 +13,8 @@ runs:
         npm ci
         npm test
         npm run build
+        npm run build:store
+        node release/packages.mjs source
     - name: Exercise the Chromium extension with synthetic accounts and a sample catalog
       shell: bash
       env:

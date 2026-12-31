@@ -1,4 +1,5 @@
 import { t as tr, locale, language, setLanguage } from './i18n.js'
+import { makeBackup, missingNotes } from './notes.js'
 import { recommend, similar, taste, noteTags, diversify, interests } from './engine.js'
 import { query, fetchTitle, searchTitles, translate, unique } from './catalog.js'
 import { accountURL, accountErrors, loadAccount } from './imdb.js'
@@ -746,7 +747,43 @@ function close() {
   dialog.close()
 }
 function showSettings() {
-  modal('settings', settings(region, account, entryCount(), progress, rawCount, indexSettings()))
+  modal(
+    'settings',
+    settings(
+      region,
+      account,
+      entryCount(),
+      progress,
+      rawCount,
+      indexSettings(),
+      api.runtime.getManifest().version,
+    ),
+  )
+}
+async function backupNotes() {
+  const owner = accountID
+  const backup = await makeBackup(owner, await api.storage.sync.get(null))
+  if (owner !== accountID) return
+  if (!Object.keys(backup.notes).length) return toast(tr('No notes to save.'))
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(backup)], { type: 'application/json' }))
+  a.download = 'Watch-Orbit-notes.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+}
+async function restoreNotes(file) {
+  if (!file || !accountID) return
+  const owner = accountID
+  try {
+    if (file.size > 1024 * 1024) throw Error('Size limit exceeded')
+    const records = await missingNotes(owner, await api.storage.sync.get(null), JSON.parse(await file.text()))
+    if (accountID !== owner) return
+    if (!Object.keys(records).length) return toast(tr('No missing notes.'))
+    await api.storage.sync.set(records)
+    toast(tr('Missing notes restored.'))
+  } catch {
+    toast(tr('Check the notes file, account and available sync storage.'))
+  }
 }
 async function showDetails(id, expand = true) {
   const t = item(id)
@@ -985,6 +1022,10 @@ function resetFilter() {
 async function act(action) {
   const [op, key] = action.split(':')
   switch (op) {
+    case 'backupNotes':
+      return backupNotes()
+    case 'restoreNotes':
+      return document.getElementById('notes-file').click()
     case 'nav':
       if (key === 'graph' && !selected && slides[slide]) return focusTitle(slides[slide].item.id)
       return navigate(key)
@@ -1141,6 +1182,11 @@ document.addEventListener('input', (e) => {
   }
 })
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'notes-file') {
+    const file = e.target.files[0]
+    e.target.value = ''
+    return restoreNotes(file)
+  }
   if (e.target.id === 'branch' && e.target.value !== '') return enterGroup(branches[Number(e.target.value)].label)
   if (e.target.id === 'language' && e.target.value !== language) {
     try {
