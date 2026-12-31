@@ -15,6 +15,14 @@ Notes are keyed by IMDb account and title in browser sync storage. The interface
 
 The public IMDb index stays in this browser's IndexedDB. It contains no personal ratings or notes. Live catalog providers receive search text, title IDs, genre, language and year queries. Image providers can infer which posters are displayed. No personal star values or note text are sent to those providers. Following an external link opens IMDb or a JustWatch search.
 
+Firefox checks a public update manifest hosted by GitHub and downloads Mozilla-signed packages from GitHub Releases. GitHub receives the requests, including normal network metadata. These checks do not carry your IMDb ID, notes or ratings. Automatic extension updates and movie catalog updates are separate.
+
+The optional notes backup is an unencrypted local file. It contains title IDs, personal text and an account fingerprint used to catch a file selected for the wrong account. Keep it private and delete it when it is no longer needed. Restoration validates the entire file before writing missing notes to browser sync storage. No file is sent to the project or uploaded to GitHub.
+
+## Release credentials
+
+Mozilla API credentials are stored in the repository's `firefox-signing` environment, restricted to the protected `main` branch. Only the signing step receives those secrets. Never paste credentials into issues, pull requests, workflow inputs, logs or chat. Revoke compromised credentials on Mozilla's API credentials page and replace both environment secrets. Changes to release code and workflows must receive the same scrutiny as extension changes.
+
 ## Reporting an issue
 
 Please use a private report to the repository owner for sensitive findings. Do not post passwords, session identifiers, account IDs, private screenshots, browser profiles, ratings exports or personal notes in public issues. Synthetic fixtures are sufficient for reproducing most problems.

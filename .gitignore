@@ -2,5 +2,10 @@ node_modules/
 .cache/
 dist/
 *.zip
+*.xpi
+*.pem
+*.key
+.amo-upload-uuid
+web-ext-artifacts/
 *.log
 .env*

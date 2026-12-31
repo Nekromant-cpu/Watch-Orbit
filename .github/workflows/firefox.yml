@@ -1,0 +1,80 @@
+name: Release Watch Orbit
+run-name: Watch Orbit ${{ inputs.tag || github.event.release.tag_name }}
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable version from package.json, prefixed with v
+        required: true
+        type: string
+      verify_only:
+        description: Check release readiness without signing or publishing
+        required: true
+        default: false
+        type: boolean
+  release:
+    types: [published]
+
+permissions: {}
+
+jobs:
+  # Forward stable GitHub releases to the protected branch. The tag job has no
+  # access to the environment, does not check out code and never signs anything.
+  request:
+    if: github.event_name == 'release' && !github.event.release.prerelease && github.repository == 'Nekromant-cpu/Watch-Orbit'
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Request a build on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          gh workflow run firefox.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$RELEASE_TAG" -f verify_only=false
+
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'Nekromant-cpu/Watch-Orbit'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    environment: firefox-signing
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: watch-orbit-stable-releases
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Build and verify extension and review packages
+        run: |
+          npm ci --no-fund --no-audit
+          npm test
+          npm run build
+          npm run build:store
+          node release/packages.mjs source
+      - name: Check release version and main test results
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node release/github.mjs preflight
+      - name: Obtain unlisted Mozilla signature or resume an existing submission
+        if: ${{ !inputs.verify_only }}
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: node release/mozilla.mjs
+      - name: Verify the signed package, publish both downloads and advance the update channel
+        if: ${{ !inputs.verify_only }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node release/github.mjs publish

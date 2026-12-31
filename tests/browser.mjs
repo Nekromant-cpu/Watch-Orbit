@@ -221,6 +221,15 @@ try {
   await click('nav:rated')
   assert.match(await rated.innerText(), /time travel/)
   await click('settings')
+  if (checkCatalog) {
+    await page.locator('.notes-transfer summary').click()
+    const [download] = await Promise.all([page.waitForEvent('download'), click('backupNotes')])
+    const backup = JSON.parse(readFileSync(await download.path(), 'utf8'))
+    assert.deepEqual(Object.keys(backup.notes), ['tt0816692'])
+    assert.match(backup.notes.tt0816692, /time travel/)
+    await page.locator('#notes-file').setInputFiles(await download.path())
+    await page.locator('#toast').filter({ hasText: 'No missing notes.' }).waitFor()
+  }
   await page.selectOption('#language', 'de')
   await page.waitForSelector('html[lang=de]')
   assert.equal(await page.locator('[data-act="nav:rated"]').innerText(), 'Bewertungen')
