@@ -2,35 +2,68 @@ import { isId } from './catalog.js'
 import { t as tr } from './i18n.js'
 
 export const accountURL = 'https://www.imdb.com/list/ratings/'
+// Capture the legacy account ID and the public profile alias separately.
+// The serialized reader receives the same pattern as the background tab check.
+export const ratingsPath =
+  /^\/(?:[a-z]{2}(?:[-_][a-z]{2,4})?\/)?(?:list|user\/(?:(ur\d{1,14})|(p\.[a-z0-9]{24,32})))\/ratings\/?$/i
 
 // Serialized by scripting.executeScript. Keep the whole reader self-contained.
 // The profile in a URL can veto a request, never authorize one.
-export async function readOwnRatings() {
-  const page = location.pathname.match(
-    /^\/(?:[a-z]{2}(?:[-_][a-z]{2,4})?\/)?(?:list|user\/(ur\d{1,14}))\/ratings\/?$/i,
-  )
+export async function readOwnRatings(pathPattern, recheckSession) {
+  if (!pathPattern) return { error: 'redirect' }
+  const ratings = new RegExp(pathPattern, 'i')
+  const page = location.pathname.match(ratings)
   if (location.origin !== 'https://www.imdb.com' || !page) return { error: 'redirect' }
+  const [path, legacyId, profileId] = page
   if (!document.getElementById('__NEXT_DATA__') && document.readyState === 'loading') {
     await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
   }
-  if (
-    !document.getElementById('__NEXT_DATA__') &&
-    document.querySelector?.('#challenge-container, form[action*="captcha"], iframe[src*="captcha"]')
-  )
-    return { error: 'blocked' }
-  function currentAccount() {
+  const challenge = (doc) =>
+    !doc.getElementById('__NEXT_DATA__') &&
+    doc.querySelector?.('#challenge-container, form[action*="captcha"], iframe[src*="captcha"]')
+  if (challenge(document)) return { error: 'blocked' }
+  function currentAccount(doc = document) {
     try {
-      const data = JSON.parse(document.getElementById('__NEXT_DATA__')?.textContent || '{}')
+      const data = JSON.parse(doc.getElementById('__NEXT_DATA__')?.textContent || '{}')
       return data?.props?.pageProps?.requestContext?.sidecar?.account
     } catch {
       return undefined
     }
   }
+  function verifiedUser(account) {
+    const user = account?.userId
+    if (account?.isLoggedIn === false || typeof user !== 'string' || !/^ur\d{1,14}$/.test(user)) return null
+    if (legacyId && legacyId !== user) return null
+    if (profileId && account.profileId != null && profileId !== account.profileId) return null
+    return user
+  }
   const account = currentAccount()
   if (account === null || account?.isLoggedIn === false) return { error: 'session' }
-  const user = account?.userId
-  if (typeof user !== 'string' || !/^ur\d{1,14}$/.test(user) || (page[1] && page[1] !== user))
-    return { error: 'account' }
+  const user = verifiedUser(account)
+  if (!user) return { error: 'account' }
+
+  // An existing tab can outlive a sign-out or an account switch. Verify the
+  // current session without navigating the user's tab or using its URL as an ID.
+  async function checkSession() {
+    const response = await fetch('/list/ratings/', {
+      mode: 'same-origin',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      referrerPolicy: 'no-referrer',
+      signal: AbortSignal.timeout(16000),
+    })
+    if (response.status === 401) throw Error('session')
+    if (response.status === 429) throw Error('limit')
+    if (response.status === 403) throw Error('blocked')
+    if (!response.ok) throw Error('remote')
+    const target = new URL(response.url)
+    if (target.origin !== location.origin || !ratings.test(target.pathname)) throw Error('session')
+    const doc = new DOMParser().parseFromString(await response.text(), 'text/html')
+    if (challenge(doc)) throw Error('blocked')
+    const fresh = currentAccount(doc)
+    if (fresh === null || fresh?.isLoggedIn === false) throw Error('session')
+    if (verifiedUser(fresh) !== user) throw Error('account')
+  }
 
   // Only counters travel in these optional status updates. Ratings are returned
   // together after the last page passes the completeness checks.
@@ -45,7 +78,7 @@ export async function readOwnRatings() {
   let pageSize = 250
 
   async function request(first, after) {
-    if (location.pathname !== page[0]) throw Error('account')
+    if (location.pathname !== path || verifiedUser(currentAccount()) !== user) throw Error('account')
     const query =
       'query OrbitRatings($user:ID!, $first:Int!' +
       (after ? ', $after:' + cursorType + '!' : '') +
@@ -116,6 +149,7 @@ export async function readOwnRatings() {
   }
 
   try {
+    if (recheckSession) await checkSession()
     let list = await request(pageSize)
     const total = list.total
     const seen = new Set()
@@ -144,9 +178,7 @@ export async function readOwnRatings() {
       }
       if (rows.size > total || (rows.size === total && list.pageInfo?.hasNextPage)) throw Error('partial')
       if (rows.size === total) {
-        const latest = currentAccount()
-        if (location.pathname !== page[0] || latest?.userId !== user || latest.isLoggedIn === false)
-          throw Error('account')
+        if (location.pathname !== path || verifiedUser(currentAccount()) !== user) throw Error('account')
         return { user, rows: Array.from(rows.values()) }
       }
       if (fallback) throw Error('partial')
@@ -172,7 +204,7 @@ export async function readOwnRatings() {
     if (e.name === 'TimeoutError' || e.name === 'AbortError') return { error: 'timeout' }
     if (e.name === 'TypeError') return { error: 'network' }
     return {
-      error: ['authorization', 'blocked', 'limit', 'partial', 'account'].includes(e.message)
+      error: ['authorization', 'blocked', 'limit', 'partial', 'account', 'session'].includes(e.message)
         ? e.message
         : 'remote',
     }
@@ -272,8 +304,9 @@ export function asRatings(rows) {
 
 function route(url) {
   if (!url?.startsWith('https://www.imdb.com/')) return ''
-  const path = new URL(url).pathname.replace(/^\/[a-z]{2}(?:[-_][a-z]{2,4})?(?=\/)/i, '')
-  if (/^\/(?:list|user\/ur\d{1,14})\/ratings\/?$/i.test(path)) return 'ratings'
+  const { pathname } = new URL(url)
+  if (ratingsPath.test(pathname)) return 'ratings'
+  const path = pathname.replace(/^\/[a-z]{2}(?:[-_][a-z]{2,4})?(?=\/)/i, '')
   if (path === '/') return 'home'
   if (/^\/(?:registration|ap\/signin|signin|sign-in)(?:\/|$)/i.test(path)) return 'login'
   return ''
@@ -294,14 +327,41 @@ async function ownTabReady(api, id) {
   throw Error('timeout')
 }
 
+async function findRatingsTab(api) {
+  const current = await api.tabs.getCurrent()
+  if (!Number.isInteger(current?.windowId)) return
+  const tabs = await api.tabs.query({ windowId: current.windowId, url: 'https://www.imdb.com/*ratings*' })
+  const candidates = tabs.filter(
+    (tab) =>
+      !tab.discarded &&
+      !tab.pendingUrl &&
+      !tab.active &&
+      tab.incognito === current.incognito &&
+      tab.cookieStoreId === current.cookieStoreId &&
+      route(tab.url) === 'ratings',
+  )
+  for (const tab of candidates) {
+    // A failed navigation can leave the IMDb URL on a browser error page.
+    // Check access before borrowing the tab. Never retry a ratings request.
+    const [frame] = await api.scripting
+      .executeScript({
+        target: { tabId: tab.id },
+        func: () => location.origin === 'https://www.imdb.com',
+      })
+      .catch(() => [])
+    if (frame?.result === true) return tab
+  }
+}
+
 export async function loadAccount(api, onProgress = () => {}) {
   const permission = await api.permissions.contains({ origins: ['https://www.imdb.com/*'] }).catch(() => false)
   if (!permission) return { error: 'permission' }
   onProgress({ phase: 'opening', loaded: 0, total: null })
-  const created = await api.tabs.create({ url: accountURL, active: false }).catch(() => null)
-  if (!Number.isInteger(created?.id)) return { error: 'remote' }
-  const { id } = created
-  let taken = created.active
+  const existing = await findRatingsTab(api).catch(() => null)
+  const target = existing ?? (await api.tabs.create({ url: accountURL, active: false }).catch(() => null))
+  if (!Number.isInteger(target?.id)) return { error: 'remote' }
+  const { id } = target
+  let taken = Boolean(existing || target.active)
   const activate = ({ tabId }) => {
     if (tabId === id) taken = true
   }
@@ -341,7 +401,12 @@ export async function loadAccount(api, onProgress = () => {}) {
         resetTimer()
       })
       const [frame] = await Promise.race([
-        api.scripting.executeScript({ target: { tabId: id }, func: readOwnRatings, injectImmediately: true }),
+        api.scripting.executeScript({
+          target: { tabId: id },
+          func: readOwnRatings,
+          args: [ratingsPath.source, Boolean(existing)],
+          injectImmediately: true,
+        }),
         timeout,
       ])
       clearTimeout(timer)

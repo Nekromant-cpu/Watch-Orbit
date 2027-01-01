@@ -129,15 +129,17 @@ try {
       return api.tabs.update(tab.id, { url: props.url })
     }
   })
-  await ctx.route('https://www.imdb.com/list/ratings/**', (r) =>
+  const aliasURL = 'https://www.imdb.com/de/user/p.' + 'a'.repeat(26) + '/ratings/'
+  const ratingsResponse = (r) =>
     r.fulfill({
       contentType: 'text/html',
       body:
         '<script id="__NEXT_DATA__" type="application/json">' +
         JSON.stringify({ props: { pageProps: { requestContext: { sidecar: { account: { userId: user } } } } } }) +
         '</script>',
-    }),
-  )
+    })
+  await ctx.route('https://www.imdb.com/list/ratings/**', ratingsResponse)
+  await ctx.route(aliasURL, ratingsResponse)
   await ctx.route('https://www.imdb.com/title/**', (r) =>
     r.fulfill({ contentType: 'text/html', body: 'Test account' }),
   )
@@ -270,6 +272,29 @@ try {
   await click('checkIMDb')
   await page.waitForSelector('.signal.green')
   assert.equal(reads, before + 1)
+  await click('close')
+  const personal = await ctx.newPage()
+  await personal.goto(aliasURL)
+  await page.bringToFront()
+  await page.reload()
+  await page.waitForSelector('.signal.green')
+  assert.equal(await page.evaluate(() => window.ratingChecks), 0)
+  assert.equal(personal.url(), aliasURL)
+  const loaded = reads
+  await page.evaluate(async () => {
+    const now = Date.now
+    Date.now = () => now() + 15 * 60 * 1000
+    try {
+      for (let i = 0; i < 5; i++) window.dispatchEvent(new Event('focus'))
+      await chrome.permissions.contains({ origins: ['https://www.imdb.com/*'] })
+    } finally {
+      Date.now = now
+    }
+  })
+  assert.equal(reads, loaded)
+  assert.equal(await page.evaluate(() => window.ratingChecks), 0)
+  assert.equal(personal.isClosed(), false)
+  await personal.close()
   assert.deepEqual(errors, [])
   console.log('IMDb test account, updated rating, note and reload OK')
 } finally {
