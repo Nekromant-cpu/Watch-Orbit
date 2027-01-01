@@ -26,6 +26,8 @@ Watch Orbit recommends movies and series from the signed-in user's IMDb ratings.
 ## Git and releases
 
 - Branch from the latest available `main`. Commit changes on a feature branch and use pull requests. Never bypass repository rules.
-- When publication is requested, push the branch, open a pull request and verify its tests. Merge when authorized and verify the new `main` run independently.
+- Automatically publish and merge completed issue work through a pull request without asking for further confirmation, unless the user asks to stop earlier. Once the acceptance criteria are met and local verification passes, push the feature branch and open or update its pull request against `main`.
+- Wait for **Watch Orbit PR tests** and all required checks to pass on the latest PR commit. Merge that tested commit once required reviews and repository rules are satisfied. If a check fails, fix the cause and verify the new commit. If blocked, leave the PR open and report what is missing.
+- After merging, independently verify **Watch Orbit main tests** on the resulting `main` commit and check the linked issues on GitHub. Report the PR, merge and verification results.
 - **A version increase triggers a release.** Leave the version unchanged for routine work. For a requested stable release, update both package files and follow the [release guide](docs/releases.md). After the merge, check the automatic signing run, GitHub downloads and Firefox update feed.
 - GitHub distribution uses unlisted Mozilla signing. A public browser store submission is a separate decision.
