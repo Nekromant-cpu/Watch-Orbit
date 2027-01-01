@@ -77,6 +77,16 @@ async function exercise(expectedId, account, reusedTab) {
     field.dispatchEvent(new Event('input', { bubbles: true }))
     await click('submit:tt0816692')
     if (!(await visible('#rated-results .why')).innerText.includes('time travel')) throw Error('Note is missing')
+    await click('nav:graph')
+    await click('methods')
+    const paper = await visible('dialog a')
+    if (
+      paper.href !== 'https://github.com/Nekromant-cpu/Watch-Orbit/blob/main/docs/methods.md#universe' ||
+      !paper.relList.contains('noreferrer')
+    )
+      throw Error('Unexpected Universe help link')
+    await click('close')
+    await visible('.space canvas')
     return 'ok'
   }
   const title = (await visible('.hero h1', 35000)).textContent.trim()

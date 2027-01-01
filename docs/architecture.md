@@ -8,6 +8,8 @@ Watch Orbit is a Manifest V3 extension. The build bundles the client, the catalo
 
 ## From ratings to recommendations
 
+The [methods paper](methods.md) traces one synthetic profile through [recommendation scoring](methods.md#recommendations) and [Universe connections and placement](methods.md#universe). Its [reproduction steps](methods.md#reproduce-the-example) run the examples against the shared implementation.
+
 1. `imdb.js` recognizes legacy numeric IDs and public profile aliases on localized ratings pages. The signed-in account alone supplies the ID for queries and notes. Watch Orbit rechecks the current session when using an existing ratings tab. Otherwise it creates a temporary tab and allows a brief wait for redirects. It checks identity before each page and rejects partial or duplicate results. Opening Watch Orbit and returning from IMDb trigger checks. Ordinary focus changes and idle time do not poll IMDb.
 2. `engine.js` gives each rated title a sparse vector of genres, topics, credited people and other metadata. Six stars are neutral. Seven to ten provide positive evidence and one to five provide negative evidence. Explicit note sentiment overrides the corresponding inferred evidence.
 3. Starting with high-rated titles, the engine compares a title with cluster centers that share at least one feature. It joins the best match above a cosine threshold of 0.4 or starts a new group. Genre features are important because many ratings have sparse metadata.

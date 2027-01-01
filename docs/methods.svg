@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="506" viewBox="0 0 900 506" role="img" aria-labelledby="title desc">
+  <title id="title">Seven films in Discover and the two Universe views</title>
+  <desc id="desc">The second pick, Paper Boat, comes from the smaller family interest. Rescue Crew links both interests. It matches Action most strongly but belongs to Family in the public catalog.</desc>
+  <rect width="900" height="506" rx="18" fill="#101620"/>
+  <g font-family="Arial, sans-serif" fill="#f3f7fc">
+    <g font-size="21" font-weight="bold">
+      <text x="28" y="38">Discover</text>
+      <text x="28" y="158">Your universe</text>
+      <text x="28" y="416">Full catalog</text>
+    </g>
+    <g stroke="#354254">
+      <path d="M28 119H872M28 378H872"/>
+      <rect x="28" y="55" width="202" height="44" rx="9" fill="#153739"/>
+      <rect x="242" y="55" width="202" height="44" rx="9" fill="#372f47"/>
+      <rect x="456" y="55" width="202" height="44" rx="9" fill="#153739"/>
+      <rect x="670" y="55" width="202" height="44" rx="9" fill="#153739"/>
+    </g>
+    <g font-size="19" font-weight="bold" text-anchor="middle" fill="#78f3d0">
+      <text x="129" y="84">1   High Bridge</text>
+      <text x="343" y="84" fill="#dbbaff">2   Paper Boat</text>
+      <text x="557" y="84">3   Last Ford</text>
+      <text x="771" y="84">4   Rescue Crew</text>
+    </g>
+    <g font-size="16" fill="#c5d0e0">
+      <text x="160" y="37">One turn for Family before the next action film</text>
+      <text x="541" y="157">Source title</text>
+      <text x="712" y="157">Shared features</text>
+      <text x="185" y="415">Primary genre puts Rescue Crew in Family</text>
+    </g>
+    <g fill="none" stroke="#90a5bc" stroke-width="2.5">
+      <path d="M490 151H530M130 221V313M568 221V313H568L793 221M568 313L353 267"/>
+      <path d="M661 151H701M130 221L353 267L130 313M353 267L568 221H793M568 221L793 313H568" stroke-dasharray="6 5"/>
+    </g>
+    <g fill="#101620" stroke-width="4">
+      <g stroke="#dbbaff">
+        <circle cx="130" cy="221" r="9"/>
+        <circle cx="130" cy="313" r="12" fill="#dbbaff"/>
+      </g>
+      <g stroke="#78f3d0">
+        <circle cx="353" cy="267" r="9"/>
+        <circle cx="568" cy="221" r="12"/>
+        <circle cx="793" cy="221" r="12"/>
+        <circle cx="568" cy="313" r="12" fill="#78f3d0"/>
+        <circle cx="793" cy="313" r="11" fill="#78f3d0"/>
+      </g>
+    </g>
+    <g text-anchor="middle" font-size="18" font-weight="bold">
+      <text x="130" y="200">Paper Boat</text>
+      <text x="130" y="353">Kite Day · 10</text>
+      <text x="353" y="241">Rescue Crew</text>
+      <text x="568" y="200">High Bridge</text>
+      <text x="793" y="200">Last Ford</text>
+      <text x="568" y="353">Night Run · 10</text>
+      <text x="793" y="353">Red Line · 9</text>
+    </g>
+    <g font-size="17">
+      <rect x="28" y="433" width="396" height="48" rx="9" fill="#372f47"/>
+      <rect x="436" y="433" width="436" height="48" rx="9" fill="#153739"/>
+      <text x="43" y="463"><tspan fill="#dbbaff" font-weight="bold">Family</tspan>   Kite Day, Paper Boat, Rescue Crew</text>
+      <text x="451" y="463"><tspan fill="#78f3d0" font-weight="bold">Action</tspan>   Night Run, Red Line, High Bridge, Last Ford</text>
+    </g>
+  </g>
+</svg>

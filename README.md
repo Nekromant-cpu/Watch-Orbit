@@ -49,6 +49,8 @@ If you can see your ratings in Firefox or LibreWolf but the extension cannot loa
 
 ## Finding something to watch
 
+Select the info icon beside the heading in **Discover** or **Universe** for a short explanation. The [illustrated methods paper](docs/methods.md) follows seven fictional films through [a rating change](docs/methods.md#change-one-rating) and [the lines on the map](docs/methods.md#which-lines-survive). You can [reproduce the example](docs/methods.md#reproduce-the-example) without an IMDb account.
+
 - **Discover** mixes independent interests. Liking a family movie and an action thriller can lead to two different sets of recommendations. Select an interest to explore just that group. Use **Filters** for genre, release year, runtime or catalog rating.
 - **Ratings** lets you add a short note such as “I liked the time travel and the music, but not the violence.” A preview shows recognized topics. English and German notes can be mixed. The local vocabulary can miss context or sarcasm.
 - **Search** accepts titles, IMDb URLs and title identifiers such as `tt0816692`. Press `/` to open it. Details include IMDb and JustWatch links. Availability, descriptions and images depend on the providers.

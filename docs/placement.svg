@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="780" height="246" viewBox="0 0 780 246" role="img" aria-labelledby="title desc">
+  <title id="title">First step around the Action and Thriller center, before projection</title>
+  <desc id="desc">Starting at High Bridge, turn 137.5 degrees clockwise from the positive x axis and move 0.2443 units down and left to Night Run. Positive y points down.</desc>
+  <rect width="780" height="246" rx="18" fill="#101620"/>
+  <g fill="none" stroke-width="2">
+    <path d="M56 77H379M373 71L379 77L373 83M231 22V213M225 207L231 213L237 207" stroke="#718aa7"/>
+    <path d="M231 77L121.9 177" stroke="#78f3d0" stroke-width="3"/>
+    <path d="M295 77A64 64 0 0 1 183.81 120.23L193 122M183.81 120.23L184 130" stroke="#dbbaff"/>
+    <circle cx="231" cy="77" r="9" stroke="#78f3d0" fill="#101620" stroke-width="4"/>
+    <circle cx="121.9" cy="177" r="10" fill="#78f3d0"/>
+    <path d="M417 26V220" stroke="#354254"/>
+  </g>
+  <g font-family="Arial, sans-serif" font-size="18" fill="#f3f7fc">
+    <text x="244" y="52" font-weight="bold">High Bridge</text>
+    <text x="74" y="211" font-weight="bold">Night Run</text>
+    <text x="367" y="57">x</text>
+    <text x="245" y="215">y</text>
+    <text x="270" y="146" fill="#dbbaff">137.5°</text>
+    <text x="90" y="116" fill="#78f3d0">r = 0.2443</text>
+    <text x="446" y="55" font-weight="bold" fill="#78f3d0">Rank 0 · High Bridge</text>
+    <text x="446" y="84">Center (0.5600, 0.0000)</text>
+    <text x="446" y="136" font-weight="bold" fill="#78f3d0">Rank 1 · Night Run</text>
+    <text x="446" y="165">Offset (−0.1801, +0.1650)</text>
+    <text x="446" y="194">Position (0.3799, 0.1650)</text>
+  </g>
+</svg>

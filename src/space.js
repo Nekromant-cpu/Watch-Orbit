@@ -1,4 +1,4 @@
-import { I, esc, choices, btn, meta, kind } from './views.js'
+import { I, esc, choices, btn, helpButton, meta, kind } from './views.js'
 import { atlas } from './atlas.js'
 import { t as tr, locale } from './i18n.js'
 
@@ -111,9 +111,11 @@ export function sidebar(t, related, reason) {
 export function graphPage({ mode, format, types, crumbs, total, labels, shown, history }) {
   const all = mode === 'all'
   const top =
-    '<section class="wrap graph"><div class="graph-head"><h1>' +
+    '<section class="wrap graph"><div class="graph-head"><div class="with-help"><h1>' +
     tr('Universe') +
-    '</h1><div class="actions">' +
+    '</h1>' +
+    helpButton(true) +
+    '</div><div class="actions">' +
     (history ? btn('graphBack', 'ArrowLeft', tr('Previous title'), 'icon outline') : '') +
     '<button class="btn outline" data-act="search">' +
     I('Search', 17) +

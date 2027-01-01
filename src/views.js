@@ -114,6 +114,41 @@ export const link = (href, text, cls = '') =>
 export const imdb = (t) => 'https://www.imdb.com/title/' + t.id + '/'
 export const justWatch = (t, region) =>
   'https://www.justwatch.com/' + region + '/Suche?q=' + encodeURIComponent(t.title)
+
+const helpTitle = (graph) => (graph ? tr('How to read the Universe') : tr('Why these picks?'))
+export const helpButton = (graph) => btn('methods', 'Info', helpTitle(graph), 'icon')
+
+export function methodsHelp(graph) {
+  const paper = 'https://github.com/Nekromant-cpu/Watch-Orbit/blob/main/docs/methods.md'
+  const paragraphs = graph
+    ? [
+        tr(
+          'A line can connect titles that share a genre, theme, actor or director. It can also point to the favorite behind a recommendation.',
+        ),
+        tr(
+          'Star size reflects your rating. For unrated titles it reflects the match or the public score. Depth and zoom also affect size, and nearby stars may be unrelated.',
+        ),
+      ]
+    : [
+        tr(
+          'Your IMDb favorites can reveal separate interests, like family films and action thrillers. Each title scores on its best match. Low ratings and critical notes can move it down.',
+        ),
+        tr('Discover mixes interests to give each a turn. Without ratings, public scores guide the order.'),
+      ]
+  return (
+    '<div class="body"><h2 id="modal-heading">' +
+    helpTitle(graph) +
+    '</h2>' +
+    paragraphs.map((text) => '<p>' + esc(text) + '</p>').join('') +
+    link(
+      paper + (graph ? '#universe' : '#recommendations'),
+      graph ? tr('See the map example on GitHub') : tr('See the ranking example on GitHub'),
+      'text-btn',
+    ) +
+    '</div>'
+  )
+}
+
 export const chips = (values) => values.map((v) => '<span class="chip">' + esc(v) + '</span>').join('')
 export function connection(status, count, progress) {
   const label =
