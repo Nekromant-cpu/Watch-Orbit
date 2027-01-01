@@ -9,7 +9,7 @@
 
 ## Data flow
 
-The signed-in browser sends the session to IMDb. Ratings and recommendation scores are held in memory. Partial or inconsistent rating responses are rejected. The extension closes only its own temporary tab if you have not taken it over.
+The signed-in browser sends the session to IMDb. Ratings and recommendation scores are held in memory. Partial or inconsistent rating responses are rejected. The extension closes only its own temporary tab if you have not taken it over. A rejected ratings request or a verification challenge pauses automatic checks in that Watch Orbit tab. Use **Check connection** after resolving the issue. Status messages exclude account identifiers, URLs and response bodies.
 
 Notes are keyed by IMDb account and title in browser sync storage. The interface language and JustWatch region use the same storage. A configured browser sync service may transmit these values to other installations of that browser. Firefox, Chrome and Edge have separate sync services. Local removal can discard notes. Sync quotas can prevent saves, in which case the editor displays an error.
 

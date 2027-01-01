@@ -9,7 +9,7 @@ export async function readOwnRatings() {
   const page = location.pathname.match(
     /^\/(?:[a-z]{2}(?:[-_][a-z]{2,4})?\/)?(?:list|user\/(ur\d{1,14}))\/ratings\/?$/i,
   )
-  if (location.origin !== 'https://www.imdb.com' || !page) return { error: 'login' }
+  if (location.origin !== 'https://www.imdb.com' || !page) return { error: 'redirect' }
   if (!document.getElementById('__NEXT_DATA__') && document.readyState === 'loading') {
     await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
   }
@@ -27,7 +27,7 @@ export async function readOwnRatings() {
     }
   }
   const account = currentAccount()
-  if (account === null || account?.isLoggedIn === false) return { error: 'login' }
+  if (account === null || account?.isLoggedIn === false) return { error: 'session' }
   const user = account?.userId
   if (typeof user !== 'string' || !/^ur\d{1,14}$/.test(user) || (page[1] && page[1] !== user))
     return { error: 'account' }
@@ -70,7 +70,7 @@ export async function readOwnRatings() {
       },
       body: JSON.stringify({ query, variables: { user, first, ...(after ? { after } : {}) } }),
     })
-    if (res.status === 401) throw Error('login')
+    if (res.status === 401) throw Error('authorization')
     if (res.status === 429) throw Error('limit')
     if (res.status === 403 || res.headers?.get('content-type')?.includes('text/html')) throw Error('blocked')
     if (!res.ok && res.status !== 400) throw Error('remote')
@@ -78,7 +78,7 @@ export async function readOwnRatings() {
     const list = result?.data?.userRatings
     if (result?.errors?.length) {
       const messages = result.errors.map((e) => [e.extensions?.code, e.message].join(' ')).join('\n')
-      if (/unauthenticated|authentication|not logged in/i.test(messages)) throw Error('login')
+      if (/unauthenticated|authentication|not logged in/i.test(messages)) throw Error('authorization')
       if (/forbidden|unauthorized|access denied/i.test(messages)) throw Error('blocked')
       if (/rate.?limit|too many requests/i.test(messages)) throw Error('limit')
       // Some schemas use a String cursor, some an ID. If unsupported, let the
@@ -172,7 +172,9 @@ export async function readOwnRatings() {
     if (e.name === 'TimeoutError' || e.name === 'AbortError') return { error: 'timeout' }
     if (e.name === 'TypeError') return { error: 'network' }
     return {
-      error: ['login', 'blocked', 'limit', 'partial', 'account'].includes(e.message) ? e.message : 'remote',
+      error: ['authorization', 'blocked', 'limit', 'partial', 'account'].includes(e.message)
+        ? e.message
+        : 'remote',
     }
   }
 }
@@ -180,6 +182,19 @@ export async function readOwnRatings() {
 export const accountErrors = {
   get login() {
     return tr('Sign in to IMDb in this browser profile and try again.')
+  },
+  get session() {
+    return tr(
+      'IMDb showed no signed-in account in the background tab. Open IMDb here and check which account is active.',
+    )
+  },
+  get redirect() {
+    return tr('The background tab did not reach your ratings page. Open IMDb here and check where it takes you.')
+  },
+  get authorization() {
+    return tr(
+      'Watch Orbit found your IMDb account, but IMDb rejected the ratings request. Automatic checks are paused in this tab. Try again later.',
+    )
   },
   get account() {
     return tr(
@@ -259,7 +274,8 @@ function route(url) {
   if (!url?.startsWith('https://www.imdb.com/')) return ''
   const path = new URL(url).pathname.replace(/^\/[a-z]{2}(?:[-_][a-z]{2,4})?(?=\/)/i, '')
   if (/^\/(?:list|user\/ur\d{1,14})\/ratings\/?$/i.test(path)) return 'ratings'
-  if (path === '/' || /^\/(?:registration|ap\/signin|signin|sign-in)(?:\/|$)/i.test(path)) return 'login'
+  if (path === '/') return 'home'
+  if (/^\/(?:registration|ap\/signin|signin|sign-in)(?:\/|$)/i.test(path)) return 'login'
   return ''
 }
 
@@ -308,24 +324,37 @@ export async function loadAccount(api, onProgress = () => {}) {
   api.tabs.onActivated?.addListener(activate)
   api.runtime?.onMessage?.addListener(update)
   try {
-    const tab = await ownTabReady(api, id)
-    if (tab.active) taken = true
-    if (route(tab.url) !== 'ratings') return { error: 'login' }
-    onProgress({ phase: 'checking', loaded: 0, total: null })
-    // Bound a stalled document or script without imposing a fixed limit on the
-    // whole rating history. Each completed page renews this deadline.
-    const timeout = new Promise((_, reject) => {
-      resetTimer = () => {
-        clearTimeout(timer)
-        timer = setTimeout(() => reject(Error('timeout')), 30000)
-      }
-      resetTimer()
-    })
-    const [frame] = await Promise.race([
-      api.scripting.executeScript({ target: { tabId: id }, func: readOwnRatings, injectImmediately: true }),
-      timeout,
-    ])
-    const result = frame?.result
+    const inspect = async (previous) => {
+      const tab = await ownTabReady(api, id)
+      if (tab.active) taken = true
+      if (previous && taken) return previous
+      const page = route(tab.url)
+      if (page !== 'ratings') return { error: page === 'login' ? 'login' : 'redirect' }
+      onProgress({ phase: 'checking', loaded: 0, total: null })
+      // Each completed page renews this deadline. Large histories can span
+      // multiple requests without imposing a fixed limit on the whole read.
+      const timeout = new Promise((_, reject) => {
+        resetTimer = () => {
+          clearTimeout(timer)
+          timer = setTimeout(() => reject(Error('timeout')), 30000)
+        }
+        resetTimer()
+      })
+      const [frame] = await Promise.race([
+        api.scripting.executeScript({ target: { tabId: id }, func: readOwnRatings, injectImmediately: true }),
+        timeout,
+      ])
+      clearTimeout(timer)
+      resetTimer = undefined
+      return frame?.result
+    }
+    let result = await inspect()
+    // A client-side redirect can replace an anonymous landing page. Only
+    // recheck a tab that has not sent a ratings request or been taken over.
+    if (!taken && (result?.error === 'session' || result?.error === 'redirect')) {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      if (!taken) result = await inspect(result)
+    }
     if (result?.error) return { error: result.error }
     if (!result || !Array.isArray(result.rows)) throw Error('remote')
     if (typeof result.user !== 'string' || !/^ur\d{1,14}$/.test(result.user)) return { error: 'account' }

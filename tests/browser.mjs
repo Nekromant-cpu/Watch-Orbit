@@ -114,13 +114,16 @@ try {
 
   let current = 9,
     user = 'ur12345678'
-  let reads = 0
+  let reads = 0,
+    rejectRatings = false
   // Attach network interception before the synthetic account tab navigates.
   await page.addInitScript(() => {
     const api = globalThis.browser ?? chrome
     const create = api.tabs.create.bind(api.tabs)
+    window.ratingChecks = 0
     api.tabs.create = async (props) => {
       if (props.url !== 'https://www.imdb.com/list/ratings/') return create(props)
+      window.ratingChecks++
       const tab = await create({ ...props, url: 'about:blank' })
       await new Promise((resolve) => setTimeout(resolve, 450))
       return api.tabs.update(tab.id, { url: props.url })
@@ -150,6 +153,7 @@ try {
     assert.equal(data.variables.user, user)
     assert.doesNotMatch(data.query, /mutation/)
     reads++
+    if (rejectRatings) return r.fulfill({ headers, status: 401 })
     const edges = [
       ['tt0816692', 'Interstellar', 2014, current, ['Sci-Fi', 'Adventure']],
       ['tt5753856', 'Dark', 2017, 8, ['Sci-Fi', 'Mystery', 'Drama']],
@@ -241,6 +245,31 @@ try {
   assert.equal(await page.locator('[data-act="nav:rated"]').innerText(), 'Ratings')
   await click('close')
   if (checkCatalog) await checkCatalog(click)
+  rejectRatings = true
+  await page.reload()
+  await page.waitForSelector('.signal:not(.loading)')
+  await click('settings')
+  assert.match(await page.locator('.settings [data-status]').innerText(), /IMDb rejected the ratings request/)
+  const before = reads
+  const [ratingsPage] = await Promise.all([
+    ctx.waitForEvent('page'),
+    page.locator('.settings a[href="https://www.imdb.com/list/ratings/"]').click(),
+  ])
+  await ratingsPage.waitForLoadState()
+  await ratingsPage.close()
+  await page.bringToFront()
+  // Flush pending permission checks before counting background tabs.
+  const checks = await page.evaluate(async () => {
+    window.dispatchEvent(new Event('focus'))
+    await chrome.permissions.contains({ origins: ['https://www.imdb.com/*'] })
+    return window.ratingChecks
+  })
+  assert.equal(checks, 1)
+  assert.equal(reads, before)
+  rejectRatings = false
+  await click('checkIMDb')
+  await page.waitForSelector('.signal.green')
+  assert.equal(reads, before + 1)
   assert.deepEqual(errors, [])
   console.log('IMDb test account, updated rating, note and reload OK')
 } finally {

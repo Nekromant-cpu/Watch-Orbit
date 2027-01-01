@@ -91,7 +91,6 @@ test('Reject repeated cursors, missing or duplicate ratings and blocked response
   assert.ok(repeated.calls.length < 6)
   assert.equal((await run(() => ok(2, [row(1), row(1)]))).error, 'partial')
   assert.equal((await run(() => new Response(null, { status: 429 }))).error, 'limit')
-  assert.equal((await run(() => new Response(null, { status: 401 }))).error, 'login')
   assert.equal(
     (
       await run(() => {
@@ -204,6 +203,8 @@ test('Reject incomplete records, changing totals and missing ratings', async () 
 
 test('Distinguish blocked requests, rate limits, timeouts and network errors', async () => {
   for (const [expected, response] of [
+    ['authorization', () => new Response(null, { status: 401 })],
+    ['authorization', () => Response.json({ errors: [{ extensions: { code: 'UNAUTHENTICATED' } }] })],
     ['blocked', () => new Response(null, { status: 403 })],
     ['blocked', () => new Response('<html>', { headers: { 'content-type': 'text/html' } })],
     ['limit', () => Response.json({ errors: [{ extensions: { code: 'RATE_LIMITED' } }] })],
@@ -295,7 +296,7 @@ test('Close localized IMDb tabs and keep unrelated or user-controlled tabs open'
   assert.equal((await loadAccount(login.api)).error, 'login')
   assert.deepEqual(login.removed, [123])
   const other = tabSession('/de/title/tt1234567/')
-  await loadAccount(other.api)
+  assert.equal((await loadAccount(other.api)).error, 'redirect')
   assert.deepEqual(other.removed, [])
   const active = tabSession()
   active.api.scripting.executeScript = async () => {
@@ -306,6 +307,51 @@ test('Close localized IMDb tabs and keep unrelated or user-controlled tabs open'
   assert.equal((await loadAccount(active.api)).error, 'network')
   assert.deepEqual(active.removed, [])
   assert.equal(active.listeners.size, 0)
+})
+
+test('A missing session is distinct from a rejected request or a sign-in redirect', async () => {
+  for (const account of [null, { isLoggedIn: false, userId: 'ur98765432' }]) {
+    const page = JSON.stringify({ props: { pageProps: { requestContext: { sidecar: { account } } } } })
+    const result = await run(() => ok(0, []), undefined, { page })
+    assert.equal(result.error, 'session')
+    assert.equal(result.calls.length, 0)
+  }
+  for (const status of ['authorization', 'session', 'redirect', 'account']) {
+    assert.match(masthead('home', status, 0), /connection-label">Check</)
+    assert.doesNotMatch(settings('de', status, 0), /Sign in to IMDb/)
+  }
+})
+
+test('Allow a delayed handoff to a verified ratings page without opening another tab', async () => {
+  const { api, tab, removed } = tabSession('/list/ratings/')
+  let attempts = 0
+  api.scripting.executeScript = async ({ target }) => {
+    assert.equal(target.tabId, tab.id)
+    if (++attempts === 1) {
+      tab.url = new URL('/user/ur98765432/ratings/', accountURL).href
+      return [{ result: { error: 'session' } }]
+    }
+    return [{ result: { user: 'ur98765432', rows: [row(1).node] } }]
+  }
+  assert.equal((await loadAccount(api)).total, 1)
+  assert.equal(attempts, 2)
+  assert.deepEqual(removed, [tab.id])
+})
+
+test('Never reissue a rejected request or recheck a tab the user took over', async () => {
+  for (const error of ['authorization', 'blocked', 'limit', 'account', 'session']) {
+    const { api, removed, listeners } = tabSession()
+    let attempts = 0
+    api.scripting.executeScript = async () => {
+      attempts++
+      if (error === 'session') api.tabs.onActivated.emit({ tabId: 123 })
+      return [{ result: { error } }]
+    }
+    assert.equal((await loadAccount(api)).error, error)
+    assert.equal(attempts, 1)
+    assert.equal(listeners.size, 0)
+    assert.deepEqual(removed, error === 'session' ? [] : [123])
+  }
 })
 
 test('Accept progress only from the main frame of the temporary tab and include episodes in the total', async () => {

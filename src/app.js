@@ -303,6 +303,10 @@ async function refreshAccount() {
   }
 }
 function refreshIfNeeded() {
+  if (account === 'authorization' || account === 'blocked') {
+    returning = false
+    return
+  }
   if (document.hidden || view === 'note' || (account === 'limit' && Date.now() - checkedAt < 900000)) return
   if (pending) {
     if (returning) refreshQueued = true
