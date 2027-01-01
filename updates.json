@@ -21,6 +21,16 @@
               "strict_min_version": "140.0"
             }
           }
+        },
+        {
+          "version": "1.2.2",
+          "update_link": "https://github.com/Nekromant-cpu/Watch-Orbit/releases/download/v1.2.2/Watch-Orbit-firefox.xpi",
+          "update_hash": "sha256:644ae851c28317144552ff8e6830f6bac496057386ec9f71cf4c1ac8f2df951f",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "140.0"
+            }
+          }
         }
       ]
     }
