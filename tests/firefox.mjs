@@ -50,13 +50,13 @@ async function exercise(expectedId, account) {
   }
   const click = async (action) => (await visible('[data-act="' + action + '"]')).click()
   if (account) {
-    if (!document.querySelector('.signal.green')) {
-      await visible('.signal:not(.loading)', 8000)
-      if (!document.querySelector('.signal.green')) {
-        await click('settings')
-        throw Error((await visible('.settings p')).innerText)
-      }
-    }
+    await visible('.signal:not(.loading)', 25000)
+    await click('settings')
+    const status = (await visible('.settings [data-status]')).innerText
+    if (!status.includes('IMDb rejected the ratings request')) throw Error(status)
+    await click('checkIMDb')
+    await visible('.signal.green', 15000)
+    await click('close')
     await click('nav:rated')
     const rated = await visible('[data-act="details:tt0816692"]')
     if (!rated.innerText.includes('9/10') || !rated.innerText.includes('Interstellar'))
@@ -114,14 +114,18 @@ async function intercept({ request, isBlocked }) {
   const { hostname, pathname } = new URL(request.url)
   let body = '',
     headers = {}
-  if (hostname === 'www.imdb.com' && pathname === '/list/ratings/') {
+  if (hostname === 'www.imdb.com' && ['/list/ratings/', '/user/ur12345678/ratings/'].includes(pathname)) {
     await sleep(350) // Exercise the tab lifecycle before its URL becomes available.
-    const account = { userId: 'ur12345678' }
+    // On the manual check the shortcut briefly shows an anonymous page.
+    const landing = reads === 1 && pathname === '/list/ratings/'
+    const account = landing ? null : { userId: 'ur12345678' }
     const props = { pageProps: { requestContext: { sidecar: { account } } } }
     body =
       '<!doctype html><html><body>Orbit<script id="__NEXT_DATA__" type="application/json">' +
       JSON.stringify({ props }) +
-      '</script></body></html>'
+      '</script>' +
+      (landing ? '<script>setTimeout(() => location.replace("/user/ur12345678/ratings/"), 300)</script>' : '') +
+      '</body></html>'
     headers['content-type'] = 'text/html'
   } else if (hostname === 'api.graphql.imdb.com') {
     headers = {
@@ -152,7 +156,7 @@ async function intercept({ request, isBlocked }) {
   const bytes = (value) => ({ type: 'string', value })
   await command('network.provideResponse', {
     request: request.request,
-    statusCode: 200,
+    statusCode: request.method === 'POST' && reads === 1 ? 401 : 200,
     body: bytes(body),
     headers: Object.entries(headers).map(([name, value]) => ({ name, value: bytes(value) })),
   })
@@ -225,8 +229,8 @@ async function run() {
   if (result.type === 'exception') throw Error(result.exceptionDetails.text)
   if (account) {
     assert.equal(result.result.value, 'ok')
-    assert.ok(reads > 0)
-    console.log('Firefox · Synthetic IMDb account, movie and series ratings, and note verified')
+    assert.equal(reads, 2)
+    console.log('Firefox · Rejected request, delayed redirect, movie and series ratings, and note verified')
     return
   }
   const { title, count, nodes, catalogues } = JSON.parse(result.result.value)

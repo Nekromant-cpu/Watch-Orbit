@@ -1,6 +1,12 @@
 export default {
   'Sign in to IMDb in this browser profile and try again.':
     'Melde dich bei IMDb im selben Browserprofil an und versuche es erneut.',
+  'IMDb showed no signed-in account in the background tab. Open IMDb here and check which account is active.':
+    'Im Hintergrund-Tab hat IMDb kein angemeldetes Konto angezeigt. Öffne IMDb hier und prüfe, welches Konto aktiv ist.',
+  'The background tab did not reach your ratings page. Open IMDb here and check where it takes you.':
+    'Der Hintergrund-Tab hat deine Bewertungsseite nicht erreicht. Öffne IMDb hier und prüfe, welche Seite erscheint.',
+  'Watch Orbit found your IMDb account, but IMDb rejected the ratings request. Automatic checks are paused in this tab. Try again later.':
+    'Watch Orbit hat dein IMDb-Konto erkannt, aber IMDb hat die Bewertungsabfrage abgelehnt. Die automatische Prüfung pausiert in diesem Tab. Versuche es später erneut.',
   'Watch Orbit could not verify your account. Check that you can see your own IMDb ratings in this browser.':
     'Watch Orbit konnte dein Konto nicht bestätigen. Prüfe, ob IMDb im selben Browser deine eigenen Bewertungen anzeigt.',
   'IMDb could not load your ratings. Try again later.':

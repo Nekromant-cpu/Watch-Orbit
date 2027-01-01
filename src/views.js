@@ -125,7 +125,7 @@ export function connection(status, count, progress) {
         ? progress?.total
           ? progress.loaded.toLocaleString(locale) + ' / ' + progress.total.toLocaleString(locale)
           : tr('Loading…')
-        : status === 'login' || status === 'account'
+        : status === 'login'
           ? tr('Sign in')
           : tr('Check')
   return (

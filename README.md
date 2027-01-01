@@ -41,6 +41,8 @@ If you use the connection, sign in at [IMDb](https://www.imdb.com/list/ratings/)
 
 Rate a title on IMDb and return to Watch Orbit. It checks for changes automatically. If the connection fails, open the IMDb menu for the specific error. A partial response is discarded. Search and catalog browsing remain available when IMDb cannot confirm a session.
 
+If you can see your ratings in Firefox or LibreWolf but the extension cannot load them, choose **IMDb → Open IMDb** in Watch Orbit. This opens the same ratings shortcut the extension checks. A private window or a separate container can have a different sign-in. If the extension recognizes your account but IMDb rejects the request, automatic checks pause in that Watch Orbit tab. Leave browser protections enabled and use **Check connection** later. Do not share cookies, account IDs or network logs in a bug report.
+
 ## Finding something to watch
 
 - **Discover** mixes independent interests. Liking a family movie and an action thriller can lead to two different sets of recommendations. Select an interest to explore just that group. Use **Filters** for genre, release year, runtime or catalog rating.
