@@ -1,0 +1,57 @@
+name: Bug report
+description: Report a problem with Watch Orbit using steps others can reproduce.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This report is public.** [Report a security vulnerability privately](https://github.com/Nekromant-cpu/Watch-Orbit/security/advisories/new).
+        Use made-up examples. Leave out cookies, credentials, IMDb profile or list URLs, ratings, notes, screenshots of your account and network logs.
+  - type: dropdown
+    id: browser
+    attributes:
+      label: Browser
+      options:
+        - Firefox
+        - LibreWolf
+        - Chrome
+        - Edge
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Watch Orbit version, browser version and operating system
+      description: Find the extension version in your browser’s extensions manager.
+      placeholder: Watch Orbit 1.2.2, Firefox 140, Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce this?
+      placeholder: |
+        1. Open Watch Orbit.
+        2. Choose Universe.
+        3. Select a group.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened instead?
+      description: Include the exact error text after removing any personal information.
+    validations:
+      required: true
+  - type: input
+    id: context
+    attributes:
+      label: Additional context
+      description: If relevant, mention the installation method, whether the full catalog is enabled or a related issue number.

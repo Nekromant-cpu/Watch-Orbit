@@ -13,4 +13,4 @@ This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Bundled software
 
-The generated extension packages include the Lucide icon and Inter and Manrope font licenses in `LICENSES.txt`. The npm lockfile records the build and test dependencies.
+The [Watch Orbit license](LICENSE) covers the original project code and documentation. Extension packages include it as `LICENSE` and preserve the separate Lucide icon and Inter and Manrope font licenses in `LICENSES.txt`. The npm lockfile records the build and test dependencies.

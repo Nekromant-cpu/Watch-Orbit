@@ -4,6 +4,8 @@ A browser extension that turns your IMDb ratings into movie and TV recommendatio
 
 Watch Orbit uses one source tree for all three browsers. It starts in English and requires an internet connection. Choose **IMDb → Language → Deutsch** for German. The JustWatch region is independent of the interface language.
 
+Watch Orbit is [source-available for personal, noncommercial use](LICENSE). You can build and modify it privately and [propose changes](CONTRIBUTING.md). Commercial use and independent redistribution are prohibited. [Third-party terms](THIRD_PARTY.md) apply separately.
+
 ## Firefox installation and updates
 
 Check [GitHub Releases](https://github.com/Nekromant-cpu/Watch-Orbit/releases) for a stable release containing **Watch-Orbit-firefox.xpi**. A permanent installation requires the Mozilla-signed XPI. Until that file is available, the development build below is temporary.
@@ -69,6 +71,8 @@ The overview shows representative titles and the total size of each group. Open 
 | Enter / Home | Open details / reset the camera |
 
 ## Development
+
+Use the [issue forms](https://github.com/Nekromant-cpu/Watch-Orbit/issues/new/choose) for bugs and feature requests. [Report security vulnerabilities privately](https://github.com/Nekromant-cpu/Watch-Orbit/security/advisories/new). Keep personal IMDb data out of reports.
 
 ```sh
 npm test

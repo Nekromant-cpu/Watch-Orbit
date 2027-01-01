@@ -43,6 +43,7 @@ const common = {
   'app.js': (
     await build({ entryPoints: ['src/app.js'], target: 'es2022', write: false, format: 'iife', bundle: true })
   ).outputFiles[0].contents,
+  LICENSE: read('LICENSE'),
   'LICENSES.txt': Buffer.from(
     ['lucide', '@fontsource-variable/inter', '@fontsource-variable/manrope']
       .map((name) => name + '\n' + read('node_modules/' + name + '/LICENSE', 'utf8'))

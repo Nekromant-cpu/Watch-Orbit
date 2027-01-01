@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { zipSync } from 'fflate'
 import { repository, addonId, assetURL, updateURL, checkVersion, compareVersions } from '../release/config.mjs'
@@ -13,8 +14,15 @@ const sha = 'a'.repeat(40)
 const base = { name: 'Watch Orbit', manifest_version: 3, version, host_permissions: ['https://www.imdb.com/*'] }
 const gecko = { id: addonId, update_url: updateURL, strict_min_version: '140.0' }
 const manifest = { ...base, browser_specific_settings: { gecko } }
+const license = readFileSync(new URL('../LICENSE', import.meta.url))
 const extension = (meta, extra = {}) =>
-  zipSync({ 'manifest.json': Buffer.from(JSON.stringify(meta)), 'app.js': Buffer.from('1'), ...extra })
+  zipSync({
+    'manifest.json': Buffer.from(JSON.stringify(meta)),
+    'app.js': Buffer.from('1'),
+    LICENSE: license,
+    'LICENSES.txt': Buffer.from('Third-party notices'),
+    ...extra,
+  })
 const unsigned = extension(manifest)
 const signed = extension(manifest, {
   'META-INF/manifest.mf': Buffer.from('mock'),
@@ -31,6 +39,18 @@ test('Both targets use the same files, with separate self-hosted and store packa
   assert.throws(() =>
     validatePackages(unsigned, extension({ ...base, key: 'test' }, { 'app.js': Buffer.from('2') }), version),
   )
+})
+test('Both targets must include the current project license and third-party notices', () => {
+  for (const [file, text] of [
+    ['LICENSE', 'Outdated terms'],
+    ['LICENSES.txt', ''],
+  ]) {
+    const changed = { [file]: Buffer.from(text) }
+    assert.throws(
+      () => validatePackages(extension(manifest, changed), extension({ ...base, key: 'test' }, changed), version),
+      /project license|third-party notices/,
+    )
+  }
 })
 test('Update history preserves older versions and rejects substitutions, invalid versions and downgrades', () => {
   assert.ok(compareVersions('1.10.0', '1.9.9') > 0)

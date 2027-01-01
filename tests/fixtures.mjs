@@ -70,9 +70,9 @@ export async function fixtures(context, page) {
   await page.addInitScript(() => {
     const api = globalThis.browser ?? chrome
     const original = api.permissions.contains.bind(api.permissions)
-    api.permissions.contains = (request) =>
-      request.origins?.[0]?.includes('datasets.imdbws.com') ? Promise.resolve(true) : original(request)
-    api.permissions.request = async (request) => request.origins?.[0] === 'https://datasets.imdbws.com/*'
+    const isCatalog = ({ origins }) => origins?.length === 1 && origins[0] === 'https://datasets.imdbws.com/*'
+    api.permissions.contains = (request) => (isCatalog(request) ? Promise.resolve(true) : original(request))
+    api.permissions.request = async (request) => isCatalog(request)
   })
   await page.reload()
   return async (click) => {
