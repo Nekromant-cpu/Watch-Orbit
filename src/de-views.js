@@ -1,4 +1,16 @@
 export default {
+  'Why these picks?': 'Warum diese Auswahl?',
+  'Your IMDb favorites can reveal separate interests, like family films and action thrillers. Each title scores on its best match. Low ratings and critical notes can move it down.':
+    'Du bewertest Familienfilme und Actionthriller auf IMDb hoch? Für jeden Titel zählt das Interesse, zu dem er am besten passt. Niedrige Bewertungen und kritische Notizen können ihn nach hinten rücken.',
+  'Discover mixes interests to give each a turn. Without ratings, public scores guide the order.':
+    '„Entdecken“ mischt Vorschläge aus verschiedenen Interessen. Ohne eigene Bewertungen zählt der öffentliche Durchschnitt.',
+  'See the ranking example on GitHub': 'Beispiel zur Reihenfolge auf GitHub (Englisch)',
+  'How to read the Universe': 'So liest du den Filmkosmos',
+  'A line can connect titles that share a genre, theme, actor or director. It can also point to the favorite behind a recommendation.':
+    'Eine Linie zeigt Gemeinsamkeiten bei Genre, Thema, Besetzung oder Regie. Sie kann auch zu dem Favoriten führen, auf dem eine Empfehlung beruht.',
+  'Star size reflects your rating. For unrated titles it reflects the match or the public score. Depth and zoom also affect size, and nearby stars may be unrelated.':
+    'Je höher deine Bewertung, desto größer der Stern. Ohne eigene Bewertung zählt, wie gut der Titel zu dir passt oder wie ihn andere bewerten. Auch Tiefe und Zoom ändern die Größe. Räumliche Nähe allein sagt wenig aus.',
+  'See the map example on GitHub': 'Beispiel zum Filmkosmos auf GitHub (Englisch)',
   'Sign in to IMDb in this browser profile and try again.':
     'Melde dich bei IMDb im selben Browserprofil an und versuche es erneut.',
   'IMDb showed no signed-in account in the background tab. Open IMDb here and check which account is active.':

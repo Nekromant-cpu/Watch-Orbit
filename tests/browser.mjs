@@ -46,6 +46,39 @@ try {
       .locator('[data-act="' + key + '"]')
       .first()
       .click()
+  async function checkHelp(section, title, copy) {
+    const paper = 'https://github.com/Nekromant-cpu/Watch-Orbit/blob/main/docs/methods.md'
+    const button = page.getByRole('button', { name: title, exact: true })
+    await button.focus()
+    await page.keyboard.press('Enter')
+    const dialog = page.getByRole('dialog', { name: title })
+    const link = dialog.getByRole('link')
+    await link.waitFor()
+    assert.match(await dialog.innerText(), copy)
+    assert.equal(await link.getAttribute('href'), paper + '#' + section)
+    assert.equal(await link.getAttribute('rel'), 'noopener noreferrer')
+    assert.equal(await link.getAttribute('target'), '_blank')
+    assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await page.keyboard.press('Tab')
+    assert.ok(await link.evaluate((el) => el === document.activeElement))
+    if (checkCatalog) {
+      // The fixture intercepts all HTTPS traffic, including the new tab.
+      const [tab, request] = await Promise.all([
+        ctx.waitForEvent('page'),
+        ctx.waitForEvent('request', (r) => r.url().startsWith('https://github.com/')),
+        page.keyboard.press('Enter'),
+      ])
+      await tab.waitForLoadState()
+      assert.equal(tab.url(), paper + '#' + section)
+      assert.equal(request.url(), paper)
+      assert.equal(await request.headerValue('referer'), null)
+      await tab.close()
+      await page.bringToFront()
+    }
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    assert.ok(await button.evaluate((el) => el === document.activeElement))
+  }
   const shot = async (label) => {
     if (process.env.FIXTURES) return
     await page.evaluate(async () => {
@@ -79,6 +112,8 @@ try {
     await page.selectOption('select[name="genre"]', 'Sci-Fi')
     await click('apply')
     await page.waitForSelector('.more button:not([disabled])')
+    await checkHelp('recommendations', 'Why these picks?', /family films/)
+    assert.match(await page.locator('.active-filter').innerText(), /Sci-Fi/)
     await click('reset')
     await click('nav:graph')
     await shot('graph')
@@ -88,6 +123,13 @@ try {
     assert.equal(await page.locator('.graph aside h2').innerText(), title)
     assert.ok(Number(await page.locator('[data-total]').getAttribute('data-total')) > 12)
     await page.locator('[data-view=in]').click()
+    const scene = () =>
+      page
+        .locator('.space canvas')
+        .evaluate((canvas) => new Promise((resolve) => requestAnimationFrame(() => resolve(canvas.toDataURL()))))
+    const zoomed = await scene()
+    await checkHelp('universe', 'How to read the Universe', /Star size/)
+    assert.ok((await scene()) === zoomed, 'Help changed the zoomed map')
     await page.locator('[data-view=reset]').click()
     await page.locator('[data-cosmos-group]').first().click()
     await page.locator('[data-act="crumb:0"]').click()
@@ -243,6 +285,15 @@ try {
   assert.equal(await page.locator('[data-act="nav:rated"]').innerText(), 'Bewertungen')
   await page.reload()
   await page.waitForSelector('html[lang=de] .signal.green')
+  if (checkCatalog) {
+    await page.setViewportSize({ width: 360, height: 640 })
+    await page.waitForSelector('.hero-reason')
+    await checkHelp('recommendations', 'Warum diese Auswahl?', /Familienfilme/)
+    await click('nav:graph')
+    await checkHelp('universe', 'So liest du den Filmkosmos', /Eine Linie/)
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360)
+    await page.setViewportSize({ width: 1440, height: 940 })
+  }
   await click('settings')
   await page.selectOption('#language', 'en')
   await page.waitForSelector('html[lang=en] .signal.green')

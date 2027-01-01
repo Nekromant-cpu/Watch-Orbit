@@ -21,7 +21,9 @@ While Watch Orbit is open it checks whether the active tab in the same window vi
 
 Notes are keyed by IMDb account and title in browser sync storage. The interface language and JustWatch region use the same storage. A configured browser sync service may transmit these values to other installations of that browser. Firefox, Chrome and Edge have separate sync services. Local removal can discard notes. Sync quotas can prevent saves, in which case the editor displays an error.
 
-The public IMDb index stays in this browser's IndexedDB. It contains no personal ratings or notes. Live catalog providers receive search text, title IDs, genre, language and year queries. Image providers can infer which posters are displayed. No personal star values or note text are sent to those providers. Following an external link opens IMDb or a JustWatch search.
+The public IMDb index stays in this browser's IndexedDB. It contains no personal ratings or notes. Live catalog providers receive search text, title IDs, genre, language and year queries. Image providers can infer which posters are displayed. No personal star values or note text are sent to those providers.
+
+External links open IMDb, JustWatch or the methods paper on GitHub. The Discover and Universe help dialogs run locally. Only following the paper link opens GitHub in a new tab, using a fixed URL with a section heading and no referrer, account or list identifiers, ratings or notes.
 
 Firefox checks a public update manifest hosted by GitHub and downloads Mozilla-signed packages from GitHub Releases. GitHub receives the requests, including normal network metadata. These checks do not carry your IMDb ID, notes or ratings. Automatic extension updates and movie catalog updates are separate.
 

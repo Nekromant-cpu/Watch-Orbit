@@ -13,6 +13,8 @@ import {
   card,
   btn,
   link,
+  helpButton,
+  methodsHelp,
   kind,
   choices,
   empty,
@@ -386,9 +388,11 @@ function render() {
     '<section class="wrap discovery ' +
     (!slides.length ? 'no-hero' : '') +
     '">' +
-    '<div class="section-title"><h2>' +
+    '<div class="section-title"><div class="with-help"><h2>' +
     (personal ? tr('Recommended for you') : tr('Popular now')) +
     '</h2>' +
+    helpButton(false) +
+    '</div>' +
     choices('type', types(), format, tr('Title type')) +
     '<div class="filters">' +
     btn('random', 'Shuffle', tr('Surprise me'), 'icon outline', 18) +
@@ -1106,6 +1110,8 @@ async function act(action) {
       return search()
     case 'settings':
       return showSettings()
+    case 'methods':
+      return modal('methods', methodsHelp(page === 'graph'))
     case 'close':
       close()
       return

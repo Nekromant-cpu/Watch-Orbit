@@ -532,6 +532,17 @@ kbd {
 .section-title h2 {
   font-size: clamp(24px, 2.05vw, 36px);
 }
+.with-help {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.with-help .icon {
+  color: var(--muted);
+}
+.with-help .icon:hover {
+  color: var(--accent);
+}
 .choice {
   padding: 4px;
   background: #15191f;
@@ -1590,7 +1601,7 @@ textarea {
   .section-title {
     margin: 12px 0 17px;
   }
-  .section-title h2 {
+  .section-title .with-help {
     width: 100%;
   }
   .filters {
