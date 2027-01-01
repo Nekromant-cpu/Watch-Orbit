@@ -14,6 +14,8 @@ Check [GitHub Releases](https://github.com/Nekromant-cpu/Watch-Orbit/releases) f
 
 Firefox periodically checks the [update feed](https://raw.githubusercontent.com/Nekromant-cpu/Watch-Orbit/firefox-updates/updates.json) for higher, compatible versions. For an immediate check, use **Check for Updates** in `about:addons`. A permissions change may require your approval. The normal update process is independent of the optional movie catalog download.
 
+Maintainers publish an update by merging a pull request with a higher package version. Once the new commit passes the main tests, [the release workflow](docs/releases.md) requests an unlisted Mozilla signature, verifies both GitHub downloads and updates the Firefox feed. Merges that keep the same version skip publication.
+
 ## Development installation
 
 Use Node.js 22.16 or later. From the project root, run

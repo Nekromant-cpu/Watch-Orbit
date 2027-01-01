@@ -2,35 +2,23 @@ import { readFileSync as read } from 'node:fs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import assert from 'node:assert/strict'
-import { repository, updateBranch, updateFile, archive, signedName, addonId, compareVersions } from './config.mjs'
+import { repository, updateBranch, archive, signedName, addonId, compareVersions } from './config.mjs'
+import { channel, feedPath, getJSON, github } from './api.mjs'
 import { packages, nextFeed, sha256, verifySignedContents } from './packages.mjs'
 
-const root = 'https://api.github.com/repos/' + repository
-const channel = '/contents/' + updateFile
-const feedPath = channel + '?ref=' + updateBranch
-const getJSON = (data) => JSON.parse(Buffer.from(data, 'base64').toString('utf8'))
-
-// The token is only sent to GitHub API endpoints, never to a user-provided URL.
-async function github(path, { method = 'GET', body, optional = false, contentType } = {}) {
-  const host = contentType ? 'https://uploads.github.com/repos/' + repository : root
-  const headers = {
-    Authorization: 'Bearer ' + process.env.GH_TOKEN,
-    Accept: 'application/vnd.github+json',
-    'User-Agent': 'Watch-Orbit-Release',
-  }
-  if (body) headers['Content-Type'] = contentType || 'application/json'
-  const response = await fetch(host + path, {
-    method,
-    headers,
-    body: contentType ? body : JSON.stringify(body),
-    redirect: 'error',
-    signal: AbortSignal.timeout(60000),
-  })
-  if (optional && response.status === 404) return null
-  if (!response.ok) throw Error('GitHub ' + method + ' ' + path + ' returned HTTP ' + response.status)
-  return response.json()
-}
-export function checkTarget({ version, ref, sha, target, requested, main, run, tag, release, feed }) {
+export function checkTarget({
+  version,
+  ref,
+  sha,
+  target,
+  requested,
+  main,
+  run,
+  tag,
+  release,
+  feed,
+  automatic = false,
+}) {
   assert.equal(ref, 'refs/heads/main', 'Only the protected main branch may publish')
   assert.match(sha, /^[a-f0-9]{40}$/)
   assert.equal(sha, main, 'The release must use the current main commit')
@@ -47,8 +35,11 @@ export function checkTarget({ version, ref, sha, target, requested, main, run, t
     if (!release.draft) assert.ok(tag, 'Published release is missing its tag')
     if (!tag) assert.equal(release.target_commitish, sha)
   }
-  for (const entry of feed.addons[addonId].updates)
-    assert.ok(compareVersions(entry.version, version) <= 0, 'Cannot downgrade a published version')
+  for (const entry of feed.addons[addonId].updates) {
+    const order = compareVersions(entry.version, version)
+    assert.ok(order <= 0, 'Cannot downgrade a published version')
+    if (automatic) assert.ok(order < 0, 'This version has already been published')
+  }
 }
 
 async function verifiedDownload(url, expected) {
@@ -88,6 +79,7 @@ async function releaseBuild(publish) {
   let release = releases.find((r) => r.tag_name === requested)
   const feed = getJSON(pointer.content)
   checkTarget({
+    automatic: process.env.GITHUB_EVENT_NAME === 'workflow_run',
     version,
     ref: process.env.GITHUB_REF,
     sha,

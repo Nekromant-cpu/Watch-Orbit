@@ -1,5 +1,7 @@
 # Architecture
 
+The release workflow listens for completed test runs. Only a successful push run on the current `main` commit can start automatic release selection. A read-only job verifies the associated merge and compares the stable version to the PR base and the update feed. The protected signing job runs only for a selected version or a validated manual request.
+
 The [release pipeline](releases.md) uses the same sources for self-distribution and future store submissions. Only self-distributed Firefox builds include a custom update URL. The public update feed contains version, minimum Firefox version, GitHub download URL and SHA-256 digest for each published signed XPI. The browser handles update checks and Mozilla signature enforcement. The application does not implement a separate updater.
 
 Watch Orbit is a Manifest V3 extension. The build bundles the client, the catalog worker, fonts and icons locally. Firefox uses background scripts and Chromium uses a service worker. Both run the same toolbar and application code.

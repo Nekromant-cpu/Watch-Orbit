@@ -21,6 +21,8 @@ The optional notes backup is an unencrypted local file. It contains title IDs, p
 
 ## Release credentials
 
+Treat a version increase in a pull request as a release decision. A successful push test on the current protected `main` commit triggers a read-only check of the merged PR, its base version and the published update feed. The release workflow never checks out a PR head or consumes artifacts from the triggering run. The signing job rebuilds the selected commit and rechecks the commit, test result, version and feed before requesting a signature.
+
 Mozilla API credentials are stored in the repository's `firefox-signing` environment, restricted to the protected `main` branch. Only the signing step receives those secrets. Never paste credentials into issues, pull requests, workflow inputs, logs or chat. Revoke compromised credentials on Mozilla's API credentials page and replace both environment secrets. Changes to release code and workflows must receive the same scrutiny as extension changes.
 
 ## Reporting an issue
