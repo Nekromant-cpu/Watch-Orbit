@@ -312,7 +312,7 @@ function refreshIfNeeded() {
     if (returning) refreshQueued = true
     return
   }
-  if (returning || Date.now() - checkedAt > (account === 'limit' ? 900000 : 120000)) {
+  if (returning || account === 'limit') {
     returning = false
     refreshAccount()
   }
@@ -320,13 +320,27 @@ function refreshIfNeeded() {
 document.addEventListener('visibilitychange', refreshIfNeeded)
 window.addEventListener('focus', refreshIfNeeded)
 api.tabs.getCurrent().then((tab) => {
-  api.tabs.onActivated.addListener(({ tabId }) => {
-    if (tabId === tab?.id) refreshIfNeeded()
+  if (!tab) return
+  // Only an actual visit to IMDb can make a normal tab switch refresh ratings.
+  // Background reads never mark themselves as visits.
+  const visited = (other) => {
+    if (other?.active && other.windowId === tab.windowId && other.url?.startsWith('https://www.imdb.com/'))
+      returning = true
+  }
+  api.tabs.onActivated.addListener(({ tabId, windowId }) => {
+    if (tabId === tab.id) return refreshIfNeeded()
+    if (windowId === tab.windowId && !returning)
+      api.tabs
+        .query({ windowId, active: true, url: 'https://www.imdb.com/*' })
+        .then(([active]) => {
+          if (active?.id === tabId) visited(active)
+        })
+        .catch(() => {})
+  })
+  api.tabs.onUpdated.addListener((id, change, other) => {
+    if (change.url && id !== tab.id) visited(other)
   })
 })
-setInterval(() => {
-  if (!document.hidden && document.hasFocus() && Date.now() - checkedAt >= 600000) refreshIfNeeded()
-}, 60000)
 
 function render() {
   releaseGraph?.()

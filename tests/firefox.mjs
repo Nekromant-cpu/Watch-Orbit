@@ -23,7 +23,7 @@ const firefox =
   'firefox'
 
 // Executed in the add-on tab Firefox opens after temporary installation.
-async function exercise(expectedId, account) {
+async function exercise(expectedId, account, reusedTab) {
   if (browser.runtime.id !== expectedId) throw Error('Unexpected extension')
   if (document.readyState === 'loading') {
     await new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
@@ -51,6 +51,15 @@ async function exercise(expectedId, account) {
   const click = async (action) => (await visible('[data-act="' + action + '"]')).click()
   if (account) {
     await visible('.signal:not(.loading)', 25000)
+    if (reusedTab) {
+      if (!document.querySelector('.signal.green')) {
+        await click('settings')
+        throw Error((await visible('.settings [data-status]')).innerText)
+      }
+      const tabs = await browser.tabs.query({ url: 'https://www.imdb.com/*ratings*' })
+      if (tabs.length !== 1 || tabs[0].id !== reusedTab || tabs[0].active) throw Error('Ratings tab changed')
+      return 'reused'
+    }
     await click('settings')
     const status = (await visible('.settings [data-status]')).innerText
     if (!status.includes('IMDb rejected the ratings request')) throw Error(status)
@@ -107,14 +116,21 @@ const exited = once(child, 'exit')
 let socket,
   serial = 0
 let reads = 0
+let reusing = false,
+  sessionChecks = 0
+const profilePath = '/de/user/p.' + 'a'.repeat(26) + '/ratings/'
 const failed = Promise.withResolvers()
 
-async function intercept({ request, isBlocked }) {
+async function intercept({ request, isBlocked, navigation }) {
   if (!isBlocked) return
   const { hostname, pathname } = new URL(request.url)
   let body = '',
     headers = {}
-  if (hostname === 'www.imdb.com' && ['/list/ratings/', '/user/ur12345678/ratings/'].includes(pathname)) {
+  if (hostname === 'www.imdb.com' && ['/list/ratings/', profilePath].includes(pathname)) {
+    if (reusing) {
+      assert.equal(navigation, null, 'Existing ratings tab should avoid a new navigation')
+      sessionChecks++
+    }
     await sleep(350) // Exercise the tab lifecycle before its URL becomes available.
     // On the manual check the shortcut briefly shows an anonymous page.
     const landing = reads === 1 && pathname === '/list/ratings/'
@@ -124,7 +140,7 @@ async function intercept({ request, isBlocked }) {
       '<!doctype html><html><body>Orbit<script id="__NEXT_DATA__" type="application/json">' +
       JSON.stringify({ props }) +
       '</script>' +
-      (landing ? '<script>setTimeout(() => location.replace("/user/ur12345678/ratings/"), 300)</script>' : '') +
+      (landing ? '<script>setTimeout(() => location.replace("' + profilePath + '"), 300)</script>' : '') +
       '</body></html>'
     headers['content-type'] = 'text/html'
   } else if (hostname === 'api.graphql.imdb.com') {
@@ -230,7 +246,41 @@ async function run() {
   if (account) {
     assert.equal(result.result.value, 'ok')
     assert.equal(reads, 2)
-    console.log('Firefox · Rejected request, delayed redirect, movie and series ratings, and note verified')
+    const target = { context: tab.context }
+    const existing = await command('script.evaluate', {
+      target,
+      awaitPromise: true,
+      expression:
+        'browser.tabs.create({active:false,url:' +
+        JSON.stringify('https://www.imdb.com' + profilePath) +
+        '}).then(tab => tab.id)',
+    })
+    const tabId = existing.result.value
+    assert.ok(Number.isInteger(tabId))
+    for (let i = 0; i < 50; i++) {
+      const status = await command('script.evaluate', {
+        target,
+        awaitPromise: true,
+        expression:
+          'browser.tabs.get(' +
+          tabId +
+          ').then(t => t.status === "complete" && Boolean(t.url?.includes("/user/p.")))',
+      })
+      if (status.result.value) break
+      await sleep(100)
+    }
+    reusing = true
+    await command('browsingContext.reload', { context: tab.context, wait: 'complete' })
+    const check = await command('script.evaluate', {
+      target,
+      awaitPromise: true,
+      expression: '(' + exercise.toString() + ')(' + JSON.stringify(id) + ',true,' + tabId + ')',
+    })
+    if (check.type === 'exception') throw Error(check.exceptionDetails.text)
+    assert.equal(check.result.value, 'reused')
+    assert.equal(sessionChecks, 1)
+    assert.equal(reads, 3)
+    console.log('Firefox · Rejected request, delayed redirect, ratings, note and tab reuse verified')
     return
   }
   const { title, count, nodes, catalogues } = JSON.parse(result.result.value)

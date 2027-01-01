@@ -2,14 +2,16 @@
 
 ## Permissions
 
-- `scripting` runs the ratings reader in a temporary IMDb tab that the extension creates.
+- `scripting` runs the ratings reader on an IMDb ratings page. Watch Orbit can use an existing inactive ratings tab in the current window. It checks the signed-in session again through the same-origin ratings shortcut before reading ratings. A mismatch stops the read. The extension never navigates or closes a borrowed tab.
 - `storage` stores notes, preferences, a catalog opt-in flag and a tab reference.
 - Access to `www.imdb.com` is used for the unofficial ratings connection. The extension has no cookie permission, password field or rating mutation.
 - Optional access to `datasets.imdbws.com` downloads public title files and checks their version. The extension bundles its executable code and never evaluates downloaded scripts.
 
 ## Data flow
 
-The signed-in browser sends the session to IMDb. Ratings and recommendation scores are held in memory. Partial or inconsistent rating responses are rejected. The extension closes only its own temporary tab if you have not taken it over. A rejected ratings request or a verification challenge pauses automatic checks in that Watch Orbit tab. Use **Check connection** after resolving the issue. Status messages exclude account identifiers, URLs and response bodies.
+The signed-in browser sends the session to IMDb. Only the account ID in the signed-in session can identify whose ratings to request. Public profile aliases never supply an account ID or a note key. Ratings and recommendation scores are held in memory. Partial or inconsistent rating responses are rejected. The extension closes only its own temporary tab if you have not taken it over. A rejected ratings request or a verification challenge pauses automatic checks in that Watch Orbit tab. Use **Check connection** after resolving the issue. Status messages exclude account identifiers, URLs and response bodies.
+
+While Watch Orbit is open it checks whether the active tab in the same window visited IMDb. Only a flag is kept in memory to refresh ratings when you return. No browsing history is saved.
 
 Notes are keyed by IMDb account and title in browser sync storage. The interface language and JustWatch region use the same storage. A configured browser sync service may transmit these values to other installations of that browser. Firefox, Chrome and Edge have separate sync services. Local removal can discard notes. Sync quotas can prevent saves, in which case the editor displays an error.
 

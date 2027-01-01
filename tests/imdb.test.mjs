@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
-import { readOwnRatings, loadAccount, asRatings, accountURL, accountErrors } from '../src/imdb.js'
+import { readOwnRatings, loadAccount, asRatings, accountURL, accountErrors, ratingsPath } from '../src/imdb.js'
 import { language, setLanguage } from '../src/i18n.js'
 import { accountText, settings, masthead, decimal, kind, meta, card, note } from '../src/views.js'
 
@@ -23,7 +23,8 @@ function row(id, kind = 'movie') {
 async function run(response, userId = 'ur98765432', options = {}) {
   const calls = []
   const updates = []
-  const result = await runInNewContext('(' + readOwnRatings.toString() + ')()', {
+  const result = await runInNewContext('(' + readOwnRatings.toString() + ')(pattern)', {
+    pattern: ratingsPath.source,
     location: new URL(options.path || accountURL, accountURL),
     browser: { runtime: { sendMessage: async (message) => updates.push(message) } },
     document: {
@@ -59,6 +60,43 @@ test('Do not fetch ratings without a verified session, even on a valid profile U
     assert.equal(result.error, 'account')
   }
 })
+const alias = 'p.' + 'a'.repeat(26)
+const aliasPath = '/de/user/' + alias + '/ratings/'
+const sessionPage = (account) =>
+  JSON.stringify({ props: { pageProps: { requestContext: { sidecar: { account } } } } })
+
+test('Read localized public profile routes using only the signed-in numeric account', async () => {
+  const userId = 'ur98765432'
+  for (const account of [{ userId }, { userId, profileId: alias }]) {
+    const result = await run(() => ok(1, [row(3)]), undefined, { path: aliasPath, page: sessionPage(account) })
+    assert.equal(result.user, userId)
+    assert.equal(result.calls.length, 1)
+    assert.equal(result.calls[0].variables.user, userId)
+    assert.equal(result.rows.length, 1)
+  }
+  for (const account of [
+    null,
+    {},
+    { userId: alias },
+    { userId, isLoggedIn: false },
+    { userId, profileId: 'p.' + 'b'.repeat(26) },
+  ]) {
+    const result = await run(() => ok(0, []), undefined, { path: aliasPath, page: sessionPage(account) })
+    assert.ok(result.error)
+    assert.equal(result.calls.length, 0)
+  }
+  for (const path of [
+    aliasPath.replace('p.', 'p-'),
+    aliasPath.replace(alias, 'p.short'),
+    aliasPath + 'reviews/',
+    aliasPath.replace('ratings', 'watchlist'),
+  ]) {
+    const result = await run(() => ok(0, []), undefined, { path })
+    assert.equal(result.error, 'redirect')
+    assert.equal(result.calls.length, 0)
+  }
+})
+
 test('Request only the signed-in user’s ratings with a read-only query', async () => {
   const result = await run(() => ok(2, [row(13), row(14, 'tvSeries')]))
   assert.equal(result.rows.length, 2)
@@ -282,6 +320,8 @@ function tabSession(path = '/de/user/ur98765432/ratings/?ref_=test') {
 
 test('Close localized IMDb tabs and keep unrelated or user-controlled tabs open', async () => {
   for (const path of [
+    aliasPath,
+    '/user/' + alias + '/ratings?ref_=test',
     '/de/user/ur98765432/ratings?ref_=test',
     '/fr-FR/list/ratings/',
     '/pt_BR/user/ur98765432/ratings/',
@@ -319,6 +359,73 @@ test('A missing session is distinct from a rejected request or a sign-in redirec
   for (const status of ['authorization', 'session', 'redirect', 'account']) {
     assert.match(masthead('home', status, 0), /connection-label">Check</)
     assert.doesNotMatch(settings('de', status, 0), /Sign in to IMDb/)
+  }
+})
+
+test('Reuse only a ratings tab in the current window and context without closing it', async () => {
+  const { api, tab, removed } = tabSession(aliasPath)
+  const current = { windowId: 7, cookieStoreId: 'default' }
+  const existing = { ...tab, ...current }
+  let created = 0
+  api.tabs.getCurrent = async () => current
+  api.tabs.create = async () => {
+    created++
+    return tab
+  }
+  api.tabs.query = async ({ windowId, url }) => {
+    assert.equal(windowId, 7)
+    assert.equal(url, 'https://www.imdb.com/*ratings*')
+    return [
+      { ...existing, id: 21, cookieStoreId: 'other' },
+      { ...existing, id: 22, discarded: true },
+      { ...existing, id: 23, url: 'https://www.imdb.com/title/tt0816692/ratings/' },
+      { ...existing, id: 24 },
+      existing,
+    ]
+  }
+  api.scripting.executeScript = async ({ target, args }) => {
+    if (target.tabId === 24) throw Error('Frame with ID 0 is showing error page')
+    assert.equal(target.tabId, existing.id)
+    if (!args) return [{ result: true }]
+    assert.deepEqual(args, [ratingsPath.source, true])
+    return [{ result: { user: 'ur123', rows: [] } }]
+  }
+  assert.equal((await loadAccount(api)).total, 0)
+  assert.equal(created, 0)
+  assert.deepEqual(removed, [])
+})
+
+test('Recheck an existing tab against the current session before sending a ratings query', async () => {
+  for (const [fresh, error] of [
+    [null, 'session'],
+    [{ userId: 'ur999' }, 'account'],
+    [{ userId: 'ur123' }, undefined],
+  ]) {
+    const calls = []
+    const result = await runInNewContext('(' + readOwnRatings.toString() + ')(pattern, true)', {
+      pattern: ratingsPath.source,
+      location: new URL(aliasPath, accountURL),
+      document: { getElementById: () => ({ textContent: sessionPage({ userId: 'ur123' }) }) },
+      DOMParser: class {
+        parseFromString(text) {
+          return { getElementById: () => ({ textContent: text }) }
+        }
+      },
+      URL,
+      AbortSignal,
+      fetch: async (url, opts) => {
+        calls.push(url)
+        if (url === '/list/ratings/') {
+          assert.equal(opts.mode, 'same-origin')
+          assert.equal(opts.cache, 'no-store')
+          return { ok: true, url: accountURL, text: async () => sessionPage(fresh) }
+        }
+        return ok(0, [])
+      },
+    })
+    assert.equal(result.error, error)
+    assert.equal(calls.length, error ? 1 : 2)
+    assert.equal(calls[0], '/list/ratings/')
   }
 })
 
@@ -388,7 +495,8 @@ test('Report closed tabs immediately and remove listeners', async () => {
 })
 
 test('Do not query IMDb when it displays a verification page', async () => {
-  const result = await runInNewContext('(' + readOwnRatings.toString() + ')()', {
+  const result = await runInNewContext('(' + readOwnRatings.toString() + ')(pattern)', {
+    pattern: ratingsPath.source,
     location: new URL(accountURL),
     document: {
       getElementById: () => null,
