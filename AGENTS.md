@@ -10,6 +10,13 @@ Watch Orbit recommends movies and series from the signed-in user's IMDb ratings.
 - Keep distinct interests separate when changing ranking in `src/engine.js` or candidate selection in `src/discovery.js`. Test with a profile that likes unrelated genres.
 - Keep the optional public catalog separate from personal data. Catalog refreshes and browser extension updates are independent.
 
+## Feature planning and pull requests
+
+- Before implementing each new feature, search open and closed GitHub issues and related pull requests. Reuse relevant issues. Create any missing parent issue and native GitHub sub-issues for the work, including verification. Write them in English and keep personal data out of public reports.
+- Describe the user goal and acceptance criteria in the parent. Give each sub-issue a concrete deliverable and a way to verify it. Use GitHub's parent and sub-issue relationship, and record blocking dependencies when work must happen in order.
+- In every feature PR description, reference the parent and all affected sub-issues. Use `Related to #123` for context or partial progress and a separate `Closes #124` for each issue fully resolved by a merge into `main`. Only close the parent when all sub-issues and parent acceptance criteria are complete.
+- Link dependent PRs, summarize user-visible changes and record tests, permission changes and data flows. After merging, verify the issue links and closure state on GitHub. Keep unfinished work open.
+
 ## Verification
 
 - Follow the [contributor guide](CONTRIBUTING.md). Use Node.js 22.16 or later. Run `npm ci`, `npm test` and `npm run build` for code changes. Add regression tests for changed behavior.
