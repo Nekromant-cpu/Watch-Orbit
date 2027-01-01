@@ -9,12 +9,16 @@
 
 ## Releasing a stable version
 
-1. Set a higher three-part numeric version in both package files using `npm version 1.2.0 --no-git-tag-version` with the intended new number. Use the already committed number for the first release. Changes go through a pull request.
-2. Wait for **Watch Orbit main tests** to pass after merging. Verify the commit and the version in the [main branch](https://github.com/Nekromant-cpu/Watch-Orbit).
-3. Open [Release Watch Orbit](https://github.com/Nekromant-cpu/Watch-Orbit/actions/workflows/firefox.yml), choose **Run workflow**, select `main` and enter the tag, for example `v1.2.0`. Use **Check release readiness** to exercise everything before signing without credentials or publication. Leave it unchecked for the real release.
-4. Verify the [published release](https://github.com/Nekromant-cpu/Watch-Orbit/releases) and [update feed](https://raw.githubusercontent.com/Nekromant-cpu/Watch-Orbit/firefox-updates/updates.json). On an installed copy of the previous signed version, open `about:addons`, check for updates, restart Firefox and check the version and existing notes. On the first release, install the signed XPI and check that it survives restart. An end-to-end upgrade requires a second, higher signed version.
+1. For a release, run `npm version patch --no-git-tag-version` on a feature branch. Use `minor`, `major` or an explicit higher three-part version when appropriate. Review and commit `package.json` and `package-lock.json` together. Leave the version unchanged for routine merges.
+2. Merge the reviewed PR after **Watch Orbit PR tests** pass. Keep `main` at this commit until the release finishes. GitHub reruns **Watch Orbit main tests** on the merged commit.
+3. [Release Watch Orbit](https://github.com/Nekromant-cpu/Watch-Orbit/actions/workflows/firefox.yml) starts automatically after a successful main test run. Its read-only selection job checks that the current commit came from a merged PR targeting this repository's `main`. The version must exceed the version at the PR base and every entry in the update feed. Repeated test runs for published versions and ordinary merges skip the signing job. Failed or cancelled checks, PR runs and stale commits cannot trigger automatic signing.
+4. Verify the [published release](https://github.com/Nekromant-cpu/Watch-Orbit/releases) and [update feed](https://raw.githubusercontent.com/Nekromant-cpu/Watch-Orbit/firefox-updates/updates.json). On an installed copy of the previous signed version, open `about:addons`, check for updates, restart Firefox and check the version and existing notes.
 
-Alternatively, publishing a non-prerelease through GitHub Releases with a matching `vX.Y.Z` tag at the tested head of `main` requests the same workflow on `main`. In that case GitHub displays the release before the signed asset is available. The manual workflow is preferable because it stages a draft before publishing. Release events created with the workflow's GitHub token do not recursively start new runs. Tags alone and ordinary merges do not start signing.
+## Manual checks and retries
+
+For a rehearsal or recovery, open [Release Watch Orbit](https://github.com/Nekromant-cpu/Watch-Orbit/actions/workflows/firefox.yml), choose **Run workflow**, select `main` and enter the matching tag, for example `v1.2.2`. Enable **Check release readiness** to stop before signing and publication. Leave it unchecked to resume a release after fixing a transient failure. The tested commit must still match any existing tag. If `main` changes after a submission, use a higher version in a new PR.
+
+Publishing a stable GitHub Release manually with a matching tag at the tested head of `main` still requests the same workflow. GitHub may display that release before its signed asset is available. Prefer the automatic path, which stages a draft first. Tags alone do not start signing. Releases created by the workflow's GitHub token do not recursively start new runs.
 
 ## Checks and recovery
 

@@ -5,6 +5,8 @@ import { repository, addonId, assetURL, updateURL, checkVersion, compareVersions
 import { verifySignedContents, nextFeed, validatePackages, sha256 } from '../release/packages.mjs'
 import { sign } from '../release/mozilla.mjs'
 import { checkTarget } from '../release/github.mjs'
+import { selectTag } from '../release/plan.mjs'
+import { feedPath } from '../release/api.mjs'
 
 const version = '1.2.0'
 const sha = 'a'.repeat(40)
@@ -43,6 +45,80 @@ test('Update history preserves older versions and rejects substitutions, invalid
   assert.equal(second.addons[addonId].updates.length, 2)
   assert.throws(() => nextFeed(second, manifest, signed))
 })
+function mergeCandidate({ prior = '1.9.9', published = ['1.9.9'], main = sha, merged = true } = {}) {
+  const baseSha = 'b'.repeat(40)
+  const version = '1.10.0'
+  const run = {
+    path: '.github/workflows/checks.yml',
+    event: 'push',
+    head_branch: 'main',
+    head_sha: sha,
+    head_repository: { full_name: repository },
+    conclusion: 'success',
+  }
+  const input = {
+    event: 'workflow_run',
+    run,
+    sha,
+    version,
+    lock: { version, packages: { '': { version } } },
+  }
+  const content = (value) => ({ content: Buffer.from(JSON.stringify(value)).toString('base64') })
+  const pull = {
+    merged_at: merged ? '2026-01-01' : null,
+    merge_commit_sha: sha,
+    base: { ref: 'main', repo: { full_name: repository }, sha: baseSha },
+  }
+  const get = async (path) => {
+    if (path === '/commits/main') return { sha: main }
+    if (path === '/commits/' + sha + '/pulls') return [pull]
+    if (path === '/contents/package.json?ref=' + baseSha) return content({ version: prior })
+    if (path === feedPath)
+      return content({ addons: { [addonId]: { updates: published.map((version) => ({ version })) } } })
+    assert.fail('Unexpected API request')
+  }
+  return { input, pull, get }
+}
+
+test('Select only a new stable version introduced by a merged PR on current main', async () => {
+  const { input, pull, get } = mergeCandidate()
+  assert.equal(await selectTag(input, get), 'v1.10.0')
+  for (const skip of [
+    { prior: '1.10.0' },
+    { main: 'c'.repeat(40) },
+    { merged: false },
+    { published: ['1.10.0', '1.9.8'] },
+    { published: ['1.11.0'] },
+  ]) {
+    assert.equal(await selectTag(input, mergeCandidate(skip).get), null)
+  }
+  pull.merge_commit_sha = 'c'.repeat(40)
+  assert.equal(await selectTag(input, get), null)
+  await assert.rejects(selectTag(input, mergeCandidate({ prior: '1.11.0' }).get), /cannot decrease/)
+})
+
+test('Untrusted or incomplete checks, inconsistent versions and incorrect manual tags fail closed', async () => {
+  const { input, get } = mergeCandidate()
+  for (const invalid of [
+    { event: 'pull_request' },
+    { conclusion: 'failure' },
+    { conclusion: 'cancelled' },
+    { head_sha: 'b'.repeat(40) },
+    { path: '.github/workflows/other.yml' },
+    { head_branch: 'other' },
+    { head_repository: { full_name: 'someone/fork' } },
+  ]) {
+    await assert.rejects(selectTag({ ...input, run: { ...input.run, ...invalid } }, get))
+  }
+  const manual = { ...input, event: 'workflow_dispatch', requested: 'v1.10.0' }
+  assert.equal(await selectTag(manual, get), manual.requested)
+  await assert.rejects(selectTag({ ...manual, requested: 'v1.11.0' }, get))
+  await assert.rejects(selectTag({ ...input, version: '1.11.0-beta' }, get))
+  await assert.rejects(selectTag({ ...input, lock: { ...input.lock, version: '1.9.9' } }, get))
+  input.lock.packages[''].version = '1.9.9'
+  await assert.rejects(selectTag(input, get))
+})
+
 test('A matching Mozilla package may add signature files only', () => {
   verifySignedContents(unsigned, signed)
   assert.throws(() => verifySignedContents(unsigned, unsigned))
@@ -60,6 +136,9 @@ test('Only a matching stable release on the tested main commit may advance the c
     run: { head_sha: sha, head_branch: 'main', event: 'push', conclusion: 'success' },
   }
   checkTarget(ready)
+  const existing = { ...ready, feed: nextFeed(feed, manifest, signed) }
+  checkTarget(existing)
+  assert.throws(() => checkTarget({ ...existing, automatic: true }), /already been published/)
   for (const invalid of [
     { ref: 'refs/tags/v1.2.0' },
     { main: 'old' },

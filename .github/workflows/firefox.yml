@@ -1,6 +1,10 @@
 name: Release Watch Orbit
-run-name: Watch Orbit ${{ inputs.tag || github.event.release.tag_name }}
+run-name: Watch Orbit ${{ inputs.tag || github.event.release.tag_name || format('release check for {0}', github.sha) }}
 on:
+  workflow_run:
+    workflows: [Watch Orbit checks]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       tag:
@@ -35,8 +39,41 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           gh workflow run firefox.yml --repo "$GITHUB_REPOSITORY" --ref main -f tag="$RELEASE_TAG" -f verify_only=false
 
+  # Never check out PR code or consume artifacts from the triggering run.
+  # A workflow_run uses the tip of the default branch, which may have moved.
+  select:
+    if: >-
+      github.repository == 'Nekromant-cpu/Watch-Orbit' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+         github.event.workflow_run.head_repository.full_name == github.repository &&
+         github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_sha == github.sha &&
+         github.event.workflow_run.conclusion == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Select a stable version for the tested commit
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: node release/plan.mjs
+
   publish:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.repository == 'Nekromant-cpu/Watch-Orbit'
+    needs: select
+    if: needs.select.outputs.tag != '' && github.ref == 'refs/heads/main' && github.repository == 'Nekromant-cpu/Watch-Orbit'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     environment: firefox-signing
@@ -47,7 +84,7 @@ jobs:
       group: watch-orbit-stable-releases
       cancel-in-progress: false
     env:
-      RELEASE_TAG: ${{ inputs.tag }}
+      RELEASE_TAG: ${{ needs.select.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
