@@ -1,0 +1,35 @@
+name: Feature request
+description: Describe a goal and what a successful change would look like.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search [existing issues](https://github.com/Nekromant-cpu/Watch-Orbit/issues) first.
+        **This request is public.** Use fictional examples and leave out personal IMDb data, notes and credentials.
+        [Report security concerns privately](https://github.com/Nekromant-cpu/Watch-Orbit/security/advisories/new).
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Where in Watch Orbit does the current experience get in your way?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What should change?
+      description: Describe the outcome you want and how you would know the feature works.
+      placeholder: I want to narrow the Universe to a decade while keeping my selected title in view.
+    validations:
+      required: true
+  - type: textarea
+    id: constraints
+    attributes:
+      label: Alternatives or constraints
+      description: Mention any workarounds, accessibility needs or privacy considerations.
+  - type: input
+    id: related
+    attributes:
+      label: Related issues or pull requests
+      description: Include the parent issue number if this is part of a larger feature.

@@ -558,7 +558,8 @@ test('Localized labels escape titles, notes and attribute values exactly once', 
       const html = card(title, {}) + note(title, entry)
       assert.match(html, /A &amp; &quot;B&quot; &lt;script&gt;/)
       assert.match(html, /&lt;\/textarea&gt;&lt;script&gt;/)
-      assert.doesNotMatch(html, /<script>|&amp;amp;|\{title\}|\{rating\}/)
+      assert.doesNotMatch(html, /<script\b/i)
+      assert.doesNotMatch(html, /&amp;amp;|\{title\}|\{rating\}/)
     } finally {
       setLanguage('en')
     }

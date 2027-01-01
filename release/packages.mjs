@@ -26,10 +26,12 @@ export function validatePackages(firefox, chromium, version, { store = false } =
     assert.deepEqual(entry.host_permissions, ['https://www.imdb.com/*'])
   }
   assert.deepEqual(Object.keys(ff).sort(), Object.keys(cr).sort())
+  assert.ok(ff.LICENSE && Buffer.from(ff.LICENSE).equals(read('LICENSE')), 'Missing or changed project license')
+  assert.ok(ff['LICENSES.txt']?.length, 'Missing third-party notices')
   for (const filename of Object.keys(ff)) {
     assert.match(
       filename,
-      /^(?:\d+\.png|index\.html|index-worker\.js|background\.js|app\.js|manifest\.json|style\.css|orbit\.svg|(?:inter|manrope)\.woff2|LICENSES\.txt)$/,
+      /^(?:\d+\.png|index\.html|index-worker\.js|background\.js|app\.js|manifest\.json|style\.css|orbit\.svg|(?:inter|manrope)\.woff2|LICENSE|LICENSES\.txt)$/,
     )
     if (filename !== 'manifest.json') assert.equal(sha256(ff[filename]), sha256(cr[filename]), filename)
   }
@@ -101,6 +103,7 @@ if (process.argv[2] === 'source' && process.argv[1]?.endsWith('packages.mjs')) {
       'package-lock.json',
       'build.mjs',
       'release/config.mjs',
+      'LICENSE',
       'README.md',
       'SECURITY.md',
       'THIRD_PARTY.md',
@@ -109,7 +112,15 @@ if (process.argv[2] === 'source' && process.argv[1]?.endsWith('packages.mjs')) {
     { maxBuffer: 10_000_000 },
   )
   const files = unzipSync(source)
-  for (const file of ['BUILD.md', 'package-lock.json', 'src/app.js', 'release/config.mjs']) assert.ok(files[file])
+  for (const file of [
+    'BUILD.md',
+    'LICENSE',
+    'THIRD_PARTY.md',
+    'package-lock.json',
+    'src/app.js',
+    'release/config.mjs',
+  ])
+    assert.ok(files[file])
   for (const [name, data] of Object.entries(files))
     if (!name.endsWith('/')) assert.equal(sha256(read(name)), sha256(data), 'Dirty source: ' + name)
   assert.ok(!existsSync('dist/' + signedName), 'Expected a clean release workspace')

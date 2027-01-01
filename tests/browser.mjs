@@ -181,7 +181,9 @@ try {
   )
   if (process.env.ACCOUNT_TEST)
     ctx.on('request', (r) => {
-      if (r.url().includes('imdb.com')) console.log(r.method(), r.url().split('?')[0])
+      const { origin } = new URL(r.url())
+      if (origin === 'https://www.imdb.com' || origin === 'https://api.graphql.imdb.com')
+        console.log(r.method(), origin)
     })
   await page.reload()
   if (process.env.ACCOUNT_TEST) {

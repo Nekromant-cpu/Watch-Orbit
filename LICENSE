@@ -1,0 +1,46 @@
+Watch Orbit — Personal, noncommercial license
+
+This license covers the original Watch Orbit software and documentation
+distributed with this notice. The authors retain copyright. All rights not
+expressly granted are reserved.
+
+Personal use
+
+You may download, build, install, run and modify Watch Orbit free of charge
+for your own private, noncommercial use. You may make personal backup copies.
+Keep this license and the applicable third-party notices with your copies.
+
+Restrictions
+
+Except as permitted below, you may not sell, sublicense, publish or distribute
+Watch Orbit or modified versions to others. Commercial use is prohibited.
+This includes using Watch Orbit to provide a paid service or as part of a
+commercial product. Nothing here limits rights that cannot be restricted
+under applicable law.
+
+Contributions and distribution
+
+You may make and share changes through the project's GitHub contribution
+process for the purpose of proposing and reviewing improvements to Watch Orbit.
+By submitting a contribution, you confirm that you have the right to submit it
+under this license. You permit the project maintainers to use, modify, build,
+sign and distribute your contribution as part of Watch Orbit under these terms.
+
+This license preserves the rights granted under GitHub's Terms of Service,
+including viewing and forking a public repository on GitHub. It does not
+restrict the separate rights granted to hosting providers under their terms.
+
+Mozilla may review, sign, reproduce, host, distribute and promote Watch Orbit
+as provided in the Firefox Add-on Distribution Agreement.
+
+Third parties
+
+Third-party software, fonts, trademarks, artwork, datasets and services remain
+subject to their own terms. This license grants no permission to extract data
+from third-party services. See THIRD_PARTY.md in the repository and LICENSES.txt
+in the browser extension.
+
+Warranty
+
+The software is provided as available, without warranty to the extent allowed
+by applicable law.

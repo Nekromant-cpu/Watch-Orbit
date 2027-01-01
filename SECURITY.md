@@ -1,5 +1,11 @@
 # Privacy and security
 
+## Reporting a vulnerability
+
+[Submit a private security advisory on GitHub](https://github.com/Nekromant-cpu/Watch-Orbit/security/advisories/new). Include the affected version, browser, impact and steps using synthetic data. Keep security findings out of public issues and pull requests until coordinated disclosure.
+
+Never include cookies, credentials, account IDs, profile URLs, private screenshots, browser profiles, ratings exports or personal notes. Use the [public issue forms](https://github.com/Nekromant-cpu/Watch-Orbit/issues/new/choose) for ordinary bugs and feature requests.
+
 ## Permissions
 
 - `scripting` runs the ratings reader on an IMDb ratings page. Watch Orbit can use an existing inactive ratings tab in the current window. It checks the signed-in session again through the same-origin ratings shortcut before reading ratings. A mismatch stops the read. The extension never navigates or closes a borrowed tab.
@@ -27,6 +33,6 @@ Treat a version increase in a pull request as a release decision. A successful p
 
 Mozilla API credentials are stored in the repository's `firefox-signing` environment, restricted to the protected `main` branch. Only the signing step receives those secrets. Never paste credentials into issues, pull requests, workflow inputs, logs or chat. Revoke compromised credentials on Mozilla's API credentials page and replace both environment secrets. Changes to release code and workflows must receive the same scrutiny as extension changes.
 
-## Reporting an issue
+## Repository checks
 
-Please use a private report to the repository owner for sensitive findings. Do not post passwords, session identifiers, account IDs, private screenshots, browser profiles, ratings exports or personal notes in public issues. Synthetic fixtures are sufficient for reproducing most problems.
+CodeQL checks JavaScript and GitHub Actions workflows. Dependabot alerts and security updates flag vulnerable dependencies and propose fixes when available. Secret scanning and push protection help catch exposed credentials. Review security updates with the usual tests before merging.
