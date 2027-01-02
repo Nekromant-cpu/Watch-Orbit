@@ -18,7 +18,7 @@ export async function fixtures(context, page) {
             'Index ' + i,
             'Alternate ' + i,
             0,
-            2011,
+            i < 50 ? 1990 : i < 2500 ? 2011 : [1990, 2000, 2020, '\\N'][i - 2500],
             '\\N',
             110,
             i < 2500 ? 'Action' : 'Comedy',
@@ -48,7 +48,7 @@ export async function fixtures(context, page) {
         id: 'tt' + ((type === 'movie' ? 1000000 : 2000000) + i),
         type,
         name: 'Title ' + type + ' ' + i,
-        year: 2020,
+        year: i === 0 ? undefined : i % 2 ? 1990 : 2020,
         genres: [genres[i % 6]],
         description: 'Sample title description.',
         imdbRating: 7.8,
@@ -81,6 +81,44 @@ export async function fixtures(context, page) {
     await click('loadIndex')
     await page.waitForSelector('[data-total="2504"]')
     assert.deepEqual(datasets, ['GET ratings', 'GET basics'])
+    const reads = await page.evaluate(() => window.ratingChecks)
+    const start = page.getByRole('slider', { name: 'First release year' })
+    const end = page.getByRole('slider', { name: 'Last release year' })
+    await page.getByLabel('Include unknown years').uncheck()
+    await end.press('Home')
+    await page.waitForSelector('[data-total="51"][data-shown="37"]')
+    assert.match(await page.locator('#branch').innerText(), /Action · 50/)
+    await page.click('[data-outside=hide]')
+    await page.locator('.space').press('PageDown')
+    assert.match(await page.locator('.graph aside .meta').innerText(), /1990/)
+    await page.selectOption('#branch', { index: 1 })
+    await page.waitForSelector('[data-total="50"][data-shown="36"]')
+    assert.equal(await end.inputValue(), '1990')
+    await end.press('End')
+    await start.press('End')
+    await page.waitForSelector('[data-total="0"]')
+    await page.locator('.graph aside').filter({ hasText: 'No titles match' }).waitFor()
+    await click('crumb:0')
+    await page.waitForSelector('[data-total="1"]')
+    await click('graphType:series')
+    await page.locator('.graph-trail b').filter({ hasText: 'Overview' }).waitFor()
+    await page.waitForSelector('[data-total="1"][data-shown="1"]')
+    assert.equal(await start.inputValue(), '2020')
+    await click('graphType:all')
+    await page.waitForSelector('#branch')
+    // Send further inputs before the worker can finish a previous frame.
+    await start.evaluate(async (input) => {
+      for (const year of [2000, 1990, 2019, 1991]) {
+        await new Promise(requestAnimationFrame)
+        input.value = year
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    })
+    await page.waitForSelector('[data-total="2452"]')
+    await page.click('.year-reset')
+    await page.waitForSelector('[data-total="2504"]')
+    assert.deepEqual(datasets, ['GET ratings', 'GET basics'])
+    assert.equal(await page.evaluate(() => window.ratingChecks), reads)
     for (const text of ['Action', '2010s', '2011']) {
       const option = page.locator('#branch option').filter({ hasText: text }).first()
       const key = await option.getAttribute('value')
@@ -88,7 +126,7 @@ export async function fixtures(context, page) {
       await page.locator('.graph-trail b').filter({ hasText: text }).waitFor()
     }
     await page.selectOption('#branch', { index: 3 })
-    await page.waitForSelector('[data-total="100"]')
+    await page.waitForSelector('[data-total="50"]')
     await click('graphType:series')
     await page.waitForSelector('[data-total="4"]')
     await click('search')

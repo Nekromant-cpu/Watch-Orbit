@@ -1,5 +1,6 @@
 import { t as tr, locale } from './i18n.js'
 import { translate } from './catalog.js'
+import { matchesYear } from './year-range.js'
 
 // The index lives in a worker. One bit per IMDb genre, one column per field.
 // Only the current section of the graph is ever expanded to title objects.
@@ -108,9 +109,10 @@ const digits = (n) => n.toLocaleString(locale)
 const leafSize = 1200
 const decades = (y) => (y ? Math.floor(y / 10) * 10 : 0)
 function keep(list, id, score, limit) {
-  if (list.length >= limit && list.at(-1).score >= score) return
+  const before = (other) => score > other.score || (score === other.score && id < other.id)
+  if (list.length >= limit && !before(list.at(-1))) return
   let i = list.length
-  while (i && list[i - 1].score < score) i--
+  while (i && before(list[i - 1])) i--
   list.splice(i, 0, { id, score })
   if (list.length > limit) list.pop()
 }
@@ -163,11 +165,15 @@ export function catalogIndex({ chunks, count }) {
 
   // Each title belongs to one child only. The last fallback divides large
   // same-year (and undated) bins into consecutive, reachable ranges.
-  function section({ path = [], format = 'all', known = [] } = {}) {
+  let bounds, overview
+  function section({ path = [], format = 'all', known = [], revision } = {}) {
+    overview = null
+    let min = Infinity,
+      max = 0
     const favorite = new Set(known.map((x) => Number(x.slice(2))))
     const groups = new Map()
     const group = (key, label) => {
-      if (!groups.has(key)) groups.set(key, { key, label, rows: [], best: [] })
+      if (!groups.has(key)) groups.set(key, { key, label, rows: [], best: [], years: new Map() })
       return groups.get(key)
     }
     const [genre, decade, year, range] = path
@@ -175,11 +181,15 @@ export function catalogIndex({ chunks, count }) {
     for (let n = 0; n < count; n++) {
       const c = chunks[n >>> 16],
         i = n & 65535
+      const y = c.year[i]
+      if (!bounds && y) {
+        min = Math.min(min, y)
+        max = Math.max(max, y)
+      }
       if (format !== 'all' && (c.type[i] & 1) !== Number(format === 'series')) continue
       const g = groupOf(c.mask[i])
       if (genre != null && genre !== g) continue
-      const y = c.year[i],
-        d = decades(y)
+      const d = decades(y)
       if ((decade != null && decade !== d) || (year != null && year !== y)) continue
       const r = Math.floor(total++ / leafSize)
       if (range != null && range !== r) continue
@@ -195,6 +205,11 @@ export function catalogIndex({ chunks, count }) {
       bucket.count = (bucket.count || 0) + 1
       const priority = Math.log1p(c.votes[i]) + (favorite.has(c.id[i]) ? 25 : 0) + c.score[i] / 100
       keep(bucket.best, n, priority, 36)
+      // The top 36 of any union of years must be in the per-year top 36.
+      if (!bucket.years.has(y)) bucket.years.set(y, { count: 0, best: [] })
+      const bin = bucket.years.get(y)
+      bin.count++
+      keep(bin.best, n, priority, 36)
     }
     if (range != null) total = groups.get(range)?.count || 0
     const leaf = total <= leafSize
@@ -216,7 +231,34 @@ export function catalogIndex({ chunks, count }) {
         result.push(t)
       }
     }
-    return { total, leaf, children, items: result }
+    bounds ??= { min: max ? min : null, max: max || null }
+    if (!leaf) overview = { revision, ordered }
+    return { total, leaf, children, items: result, bounds, revision }
+  }
+
+  // Keep the hierarchy and all original positions. Only return representatives
+  // missing from the unfiltered sample. Leaves already contain every row.
+  function filterSection({ revision, range }) {
+    if (!overview || revision !== overview.revision) return null
+    const extras = [],
+      counts = []
+    let total = 0
+    for (const group of overview.ordered) {
+      let count = 0
+      const best = []
+      for (const [year, bin] of group.years) {
+        if (!matchesYear(year, range)) continue
+        count += bin.count
+        for (const { id, score } of bin.best) keep(best, id, score, 36)
+      }
+      const original = new Set(group.best.map((row) => row.id))
+      for (const row of best) {
+        if (!original.has(row.id)) extras.push({ ...item(row.id), cluster: group.label })
+      }
+      counts.push(count)
+      total += count
+    }
+    return { total, counts, extras }
   }
 
   // Cheap first pass over the public catalogue. Independent top lists for
@@ -256,7 +298,7 @@ export function catalogIndex({ chunks, count }) {
     }
     return Array.from(new Set(plans.flatMap((x) => x.lists.flat().map((v) => v.id))), item)
   }
-  return { section, find, candidates }
+  return { section, filterSection, find, candidates }
 }
 
 export async function readGzip(stream, visit) {

@@ -1,5 +1,6 @@
 import { picture } from './catalog.js'
 import { t as tr, locale } from './i18n.js'
+import { matchesYear } from './year-range.js'
 
 const tau = Math.PI * 2
 const gold = Math.PI * (3 - Math.sqrt(5))
@@ -90,6 +91,12 @@ function connect(points, byId) {
   return edges
 }
 
+function weightOf(item) {
+  const value =
+    item.rating != null ? item.rating / 10 : item.match != null ? item.match / 100 : (item.score || 5) / 10
+  return clamp(value, 0, 1)
+}
+
 // Group centres occupy concentric shells. Each cloud uses a golden-angle
 // arrangement with real depth, so dense clusters separate as the camera turns.
 export function buildGraph(nodes, focusId) {
@@ -98,9 +105,7 @@ export function buildGraph(nodes, focusId) {
     const name = item.cluster || tr('Other')
     if (!clusters.has(name)) clusters.set(name, { name, members: [] })
     const group = clusters.get(name)
-    const value =
-      item.rating != null ? item.rating / 10 : item.match != null ? item.match / 100 : (item.score || 5) / 10
-    group.members.push({ item, group, weight: clamp(value, 0, 1), edges: [] })
+    group.members.push({ item, group, weight: weightOf(item), edges: [] })
     if (item.id === focusId) group.first = true
   }
   const groups = [...clusters.values()].sort(
@@ -143,6 +148,41 @@ export function buildGraph(nodes, focusId) {
   return { points, priority, byId, groups, edges }
 }
 
+// An overview may need titles beyond its original sample. Keep its geometry
+// intact and anchor each extra representative by its public catalog number.
+export function withRepresentatives(base, extras) {
+  if (!extras.length) return base
+  const points = [],
+    byId = new Map()
+  const groups = base.groups.map((g) => ({ ...g, members: [] }))
+  const byName = new Map(groups.map((g) => [g.name, g]))
+  function add(p) {
+    p.index = points.length
+    p.edges = []
+    p.group.members.push(p)
+    points.push(p)
+    byId.set(p.item.id, p)
+  }
+  for (const p of base.points) add({ ...p, group: byName.get(p.group.name) })
+  for (const item of extras) {
+    const group = byName.get(item.cluster)
+    const key = Number(item.id.slice(2))
+    const angle = tau * noise(key)
+    const radius = group.radius * Math.sqrt(noise(key + 1))
+    add({
+      item,
+      group,
+      weight: weightOf(item),
+      rank: group.members.length,
+      x: group.x + Math.cos(angle) * radius,
+      y: group.y + Math.sin(angle) * radius,
+      z: group.z + group.radius * (noise(key + 2) - 0.5) * 1.6,
+    })
+  }
+  const priority = [...points].sort((a, b) => a.rank - b.rank || b.weight - a.weight)
+  return { points, priority, byId, groups, edges: connect(points, byId), baseCount: base.points.length }
+}
+
 export function zoomAt(view, factor, x = 0, y = 0) {
   const zoom = clamp(view.zoom * factor, 0.48, 24)
   const dx = x - ((x - view.dx) * zoom) / view.zoom
@@ -158,7 +198,8 @@ export function project(graph, view, width, height) {
   const x0 = (0.5 + view.dx) * width,
     y0 = (0.5 + view.dy) * height
   const scale =
-    Math.sqrt(view.zoom) * clamp(Math.sqrt((width * height) / Math.max(1, graph.points.length)) / 33, 0.43, 1.2)
+    Math.sqrt(view.zoom) *
+    clamp(Math.sqrt((width * height) / Math.max(1, graph.baseCount ?? graph.points.length)) / 33, 0.43, 1.2)
   function position(p) {
     const u = p.x * cy + p.z * sy
     const v = p.z * cy - p.x * sy
@@ -179,6 +220,7 @@ export function project(graph, view, width, height) {
 function closest(points, x, y, limit, dx = 0, dy = 0) {
   let nearest
   for (const p of points) {
+    if (p.excluded) continue
     if (!p.visible && !dx && !dy) continue
     const a = p.left - x,
       b = p.top - y
@@ -205,7 +247,8 @@ function paint(ctx, graph, view, width, height, active) {
     ctx.fillRect(((x % width) + width) % width, ((y % height) + height) % height, s, s)
   }
   for (const g of graph.groups) {
-    if (!g.visible) continue
+    if (!g.visible || (g.excluded && graph.hide)) continue
+    ctx.globalAlpha = g.excluded ? 0.2 : 1
     const glow = Math.min(width, height) * g.radius * g.lens * Math.min(view.zoom, 2)
     const light = ctx.createRadialGradient(g.left, g.top, 0, g.left, g.top, glow)
     light.addColorStop(0, g.color + '21')
@@ -223,42 +266,45 @@ function paint(ctx, graph, view, width, height, active) {
   const stride = Math.max(1, Math.round(1 / density))
   // Limit long chords in the overview, especially where many recommendations
   // have the same source. The highlighted edges are independent of this limit.
-  for (const local of [false, true]) {
-    ctx.beginPath()
-    for (const e of graph.edges) {
-      if ((e.a.group === e.b.group) !== local || (!e.a.visible && !e.b.visible)) continue
-      if (!e.overview) continue
-      if (!local && (e.score < 0.29 || e.a.index % 3)) continue
-      if (e.a.index % stride) continue
-      line(e)
+  const highlighted = active?.edges.filter((e) => !e.a.excluded && !e.b.excluded).slice(0, 12)
+  for (const excluded of graph.dimmed ? [true, false] : [false]) {
+    ctx.globalAlpha = excluded ? 0.18 : 1
+    for (const local of [false, true]) {
+      ctx.beginPath()
+      for (const e of graph.edges) {
+        if ((e.a.group === e.b.group) !== local || (!e.a.visible && !e.b.visible)) continue
+        if (!!(e.a.excluded || e.b.excluded) !== excluded) continue
+        if (!e.overview) continue
+        if (!local && (e.score < 0.29 || e.a.index % 3)) continue
+        if (e.a.index % stride) continue
+        line(e)
+      }
+      ctx.lineWidth = local ? 0.85 : 0.75
+      ctx.strokeStyle = local ? '#b5d3f54f' : '#a9bdff29'
+      ctx.stroke()
     }
-    ctx.lineWidth = local ? 0.85 : 0.75
-    ctx.strokeStyle = local ? '#b5d3f54f' : '#a9bdff29'
-    ctx.stroke()
+    for (const g of graph.groups) {
+      for (const halo of [true, false]) {
+        ctx.beginPath()
+        for (const p of g.members) {
+          if (!p.visible || !!p.excluded !== excluded) continue
+          const r = p.size * (halo ? 2.35 : 1)
+          ctx.moveTo(p.left + r, p.top)
+          ctx.arc(p.left, p.top, r, 0, tau)
+        }
+        ctx.fillStyle = g.color + (halo ? '1e' : 'e8')
+        ctx.fill()
+      }
+    }
   }
   if (active) {
     ctx.beginPath()
-    for (const e of active.edges.slice(0, 12)) line(e)
+    for (const e of highlighted) line(e)
     ctx.lineWidth = 1.45
     ctx.strokeStyle = active.group.color + 'ca'
     ctx.stroke()
-  }
-  for (const g of graph.groups) {
-    for (const halo of [true, false]) {
-      ctx.beginPath()
-      for (const p of g.members) {
-        if (!p.visible) continue
-        const r = p.size * (halo ? 2.35 : 1)
-        ctx.moveTo(p.left + r, p.top)
-        ctx.arc(p.left, p.top, r, 0, tau)
-      }
-      ctx.fillStyle = g.color + (halo ? '1e' : 'e8')
-      ctx.fill()
-    }
-  }
-  if (active) {
     ctx.beginPath()
-    for (const { a, b } of active.edges.slice(0, 12)) {
+    for (const { a, b } of highlighted) {
       const p = a === active ? b : a
       const r = p.size + 3.5
       ctx.moveTo(p.left + r, p.top)
@@ -316,6 +362,7 @@ function groupButton(group, count) {
   b.type = 'button'
   b.className = 'cosmos-group'
   b.dataset.cosmosGroup = group.name
+  b.dataset.count = count
   b.title = tr('Open {group}', { group: group.name })
   b.style.setProperty('--tint', group.color)
   const name = document.createElement('span')
@@ -357,13 +404,14 @@ function placeLabels(layer, buttons, graph, selected, groups, width, height, zoo
       layer.append(b)
     }
     b.style.width = width + 'px'
+    b.disabled = !!key.excluded
     b.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-50%)'
     visible.add(key)
     return b
   }
   let shown = 0
   function poster(p, primary) {
-    if (!p?.visible) return
+    if (!p?.visible || (p.excluded && graph.hide)) return
     const w = Math.round(size * (primary ? 1.34 : (0.74 + p.weight * 0.34) * p.lens))
     if (moving && !primary && !buttons.has(p)) return
     const labelWidth = Math.min(
@@ -379,7 +427,11 @@ function placeLabels(layer, buttons, graph, selected, groups, width, height, zoo
   poster(selected, true)
   if (groups) {
     for (const g of graph.groups) {
-      if (!g.visible) continue
+      if (!g.visible || (g.excluded && graph.hide)) continue
+      if (buttons.has(g) && Number(buttons.get(g).dataset.count) !== groups.get(g)) {
+        buttons.get(g).remove()
+        buttons.delete(g)
+      }
       const w = Math.min(compact ? 136 : 178, 45 + g.name.length * 6.8 + String(groups.get(g)).length * 7)
       const x = clamp(g.left, w / 2 + 6, width - w / 2 - 6)
       const offset = Math.max(size * 0.98 + 17, Math.min(g.radius * height * 0.38, 95))
@@ -391,7 +443,7 @@ function placeLabels(layer, buttons, graph, selected, groups, width, height, zoo
     }
   }
   if (zoom >= 0.73) {
-    for (const p of graph.priority) {
+    for (const p of graph.labels ?? graph.priority) {
       if (shown >= budget) break
       if (p !== selected) poster(p, false)
     }
@@ -409,12 +461,12 @@ export function mountGraph(root, { nodes, focusId, groupCounts, onSelect, onOpen
     ctx = canvas.getContext('2d')
   for (const key of Object.keys(home)) view[key] ??= home[key]
   view.home ??= focusId
-  const graph = buildGraph(nodes, view.home)
+  const base = buildGraph(nodes, view.home)
+  let graph = base
+  let lastExtras
   let selected = graph.byId.get(focusId) || graph.points[0]
-  const groups =
-    onGroup && (graph.groups.length > 1 || groupCounts)
-      ? new Map(graph.groups.map((g) => [g, groupCounts?.get(g.name) ?? g.members.length]))
-      : null
+  let groups = onGroup ? new Map(graph.groups.map((g) => [g, groupCounts?.get(g.name) ?? g.members.length])) : null
+  let selectable = graph.points
   const layer = document.createElement('div')
   layer.className = 'cosmos-layer'
   const hoverLabel = document.createElement('div')
@@ -473,6 +525,33 @@ export function mountGraph(root, { nodes, focusId, groupCounts, onSelect, onOpen
   function update() {
     if (!frame) frame = requestAnimationFrame(redraw)
   }
+  function filterYears(range, counts, extras) {
+    const active = range.from != null || !range.unknown
+    if (active && !view.beforeYears) view.beforeYears = { camera: { ...view }, selected: selected?.item.id }
+    let id = selected?.item.id
+    if (!active && view.beforeYears) {
+      id = view.beforeYears.selected
+      Object.assign(view, view.beforeYears.camera)
+      delete view.beforeYears
+    }
+    if (extras !== lastExtras) {
+      graph = withRepresentatives(base, extras)
+      lastExtras = extras
+    }
+    graph.hide = range.hide
+    for (const p of graph.points) p.excluded = !matchesYear(p.item.year, range)
+    selectable = graph.points.filter((p) => !p.excluded)
+    graph.dimmed = !range.hide && selectable.length < graph.points.length
+    graph.labels = graph.priority.filter((p) => !p.excluded)
+    if (graph.dimmed) graph.labels.push(...graph.priority.filter((p) => p.excluded))
+    for (const g of graph.groups) g.excluded = g.members.every((p) => p.excluded)
+    if (onGroup) groups = new Map(graph.groups.map((g) => [g, counts.get(g.name) ?? 0]))
+    selected = graph.byId.get(id)
+    if (!selected || selected.excluded) selected = selectable[0]
+    hover = null
+    update()
+    return selected?.item.id || ''
+  }
   function camera() {
     hover = null
     view.dx = clamp(view.dx, -0.65 * view.zoom, 0.65 * view.zoom)
@@ -480,7 +559,7 @@ export function mountGraph(root, { nodes, focusId, groupCounts, onSelect, onOpen
     update()
   }
   function pick(p, open = false) {
-    if (!p) return
+    if (!p || p.excluded) return
     if (open && p === selected) return onOpen?.(p.item.id)
     selected = p
     live.textContent = caption(p.item) + ', ' + p.group.name
@@ -595,8 +674,8 @@ export function mountGraph(root, { nodes, focusId, groupCounts, onSelect, onOpen
     else if (!selected) return
     else if (e.key === 'Enter' || e.key === ' ') onOpen?.(selected.item.id)
     else if (e.key === 'PageUp' || e.key === 'PageDown') {
-      const count = graph.points.length
-      pick(graph.points[(selected.index + count + (e.key === 'PageUp' ? -1 : 1)) % count])
+      const count = selectable.length
+      pick(selectable[(selectable.indexOf(selected) + count + (e.key === 'PageUp' ? -1 : 1)) % count])
     } else if (x || y) {
       if (e.shiftKey) {
         view.yaw += x * 0.18
@@ -610,11 +689,12 @@ export function mountGraph(root, { nodes, focusId, groupCounts, onSelect, onOpen
   const observer = new ResizeObserver(update)
   observer.observe(scene)
   redraw()
-  return () => {
+  function destroy() {
     controller.abort()
     observer.disconnect()
     cancelAnimationFrame(frame)
     layer.remove()
     canvas.style.cursor = ''
   }
+  return { destroy, filterYears }
 }

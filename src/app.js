@@ -7,6 +7,8 @@ import { atlas, activateIndex, askIndex, cancelIndex, forgetIndex } from './atla
 import { genres, planQueries, profileQueries, runQueue, graphNodes } from './discovery.js'
 import { graphPage, sidebar, indexSettings } from './space.js'
 import { mountGraph } from './graph.js'
+import { allYears, matchesYear, yearBounds } from './year-range.js'
+import { bindYears } from './year-controls.js'
 import {
   I,
   esc,
@@ -54,6 +56,8 @@ let graphView = {},
   sectionJob = 0,
   indexMessage = '',
   activeNodes = []
+const graphYears = allYears()
+const yearDisplay = { collapsed: false }
 let indexPicks = new Map(),
   graphItems = new Map()
 const searched = new Set()
@@ -80,7 +84,7 @@ let waiting = true,
   ranked = []
 let selected = '',
   history = [],
-  releaseGraph,
+  mountedGraph,
   oldAccount = '',
   pending = false,
   checkedAt = 0,
@@ -232,6 +236,7 @@ function clearPersonal() {
   ratedQuery = ''
   ratedLimit = 36
   graphView = {}
+  Object.assign(graphYears, allYears())
   sectionJob++
   section = null
   graphItems.clear()
@@ -345,8 +350,8 @@ api.tabs.getCurrent().then((tab) => {
 })
 
 function render() {
-  releaseGraph?.()
-  releaseGraph = null
+  mountedGraph?.destroy()
+  mountedGraph = null
   $('#header').innerHTML = masthead(page, account, entryCount(), progress)
   document.body.dataset.page = page
   const personal = entryCount() > 0
@@ -618,6 +623,7 @@ async function openSection(next) {
   if (!atlas.ready) return
   try {
     const result = await askIndex('section', {
+      revision: job,
       path: next.map((x) => x.key),
       format: graphFormat,
       known: Object.keys(entries),
@@ -657,15 +663,18 @@ function setScope(mode, format = graphFormat) {
 }
 function renderGraph() {
   const all = graphMode === 'all'
-  let counts
+  let counts, bounds
   if (all) {
-    const list = (section?.items || []).map((t) => ({ ...item(t.id), cluster: t.cluster }))
+    bounds = section?.bounds
+    const list = (section?.items || []).map((t) => ({ ...item(t.id), year: t.year, cluster: t.cluster }))
     const candidates = entryCount() ? recommend(unique([...ratedTitles(), ...list]), entries) : []
     activeNodes = graphNodes(list, entries, candidates, groups)
     branches = section && !section.leaf ? section.children : []
     if (branches.length) counts = new Map(branches.map((g) => [g.label, g.count]))
   } else {
-    const list = titles().filter((t) => graphFormat === 'all' || graphFormat === t.type)
+    const pool = titles()
+    bounds = yearBounds(pool)
+    const list = pool.filter((t) => graphFormat === 'all' || graphFormat === t.type)
     const nodes = graphNodes(list, entries, ranked, groups)
     const names = new Map()
     for (const n of nodes) names.set(n.cluster, (names.get(n.cluster) || 0) + 1)
@@ -676,7 +685,7 @@ function renderGraph() {
         ? []
         : [...names].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count)
   }
-  const total = all ? section?.total || atlas.count : activeNodes.length
+  const total = all ? (section?.total ?? atlas.count) : activeNodes.length
   const crumbs = all ? path.map((x) => x.label) : graphGroup ? [graphGroup] : []
   main.innerHTML = graphPage({
     mode: graphMode,
@@ -687,16 +696,20 @@ function renderGraph() {
     labels: branches,
     shown: activeNodes.length,
     history: history.length,
+    ready: !!bounds,
   })
   if (indexMessage && atlas.loading && main.querySelector('[data-progress]'))
     main.querySelector('[data-progress]').textContent = indexMessage
-  if (!activeNodes.length) return
+  if (!activeNodes.length) {
+    if (bounds) bindYears(main, bounds, graphYears, yearDisplay, () => {})
+    return
+  }
   const current =
     activeNodes.find((t) => t.id === selected) ||
     activeNodes.reduce((a, b) => ((b.rating * 10 || b.match) > (a.rating * 10 || a.match) ? b : a))
   selected = current.id
-  drawSelection()
-  releaseGraph = mountGraph(main, {
+  const nodes = activeNodes
+  mountedGraph = mountGraph(main, {
     nodes: activeNodes,
     focusId: selected,
     view: graphView,
@@ -714,17 +727,93 @@ function renderGraph() {
     onOpen: (id) => showDetails(id),
     onGroup: branches.length ? enterGroup : null,
   })
+  setupYearFilter(nodes, bounds, all ? section : null)
+}
+
+function setupYearFilter(nodes, bounds, catalogSection) {
+  const graph = mountedGraph
+  const overview = catalogSection && !catalogSection.leaf
+  const scope = $('.graph-tools .scope')
+  const options = $('#branch')?.options
+  const baseItems = overview && new Map(catalogSection.items.map((t) => [t.id, t]))
+  let pending = false
+  let extras = []
+
+  function display(result) {
+    const additions = result?.extras || []
+    if (extras.length !== additions.length || additions.some((t, i) => t.id !== extras[i].id)) {
+      graphItems = new Map(baseItems)
+      extras = []
+      if (additions.length) {
+        for (const t of additions) graphItems.set(t.id, t)
+        const list = additions.map((t) => ({ ...item(t.id), year: t.year, cluster: t.cluster }))
+        const candidates = entryCount() ? recommend(unique([...ratedTitles(), ...nodes, ...list]), entries) : []
+        extras = graphNodes(list, entries, candidates, groups)
+      }
+    }
+    activeNodes = nodes.filter((t) => matchesYear(t.year, graphYears)).concat(extras)
+    const counts = new Map()
+    if (overview) {
+      branches.forEach((g, i) => counts.set(g.label, result?.counts[i] ?? g.count))
+    } else {
+      for (const n of activeNodes) counts.set(n.cluster, (counts.get(n.cluster) || 0) + 1)
+    }
+    branches.forEach(({ label }, i) => {
+      const count = counts.get(label) || 0
+      options[i + 1].textContent = label + ' · ' + digits(count)
+      options[i + 1].disabled = !count
+    })
+    const total = result?.total ?? (overview ? catalogSection.total : activeNodes.length)
+    const dimmed = graphYears.hide ? 0 : nodes.length + extras.length - activeNodes.length
+    scope.dataset.total = total
+    scope.dataset.shown = activeNodes.length
+    scope.textContent =
+      (total === 1 ? tr('1 match') : tr('{count} matches', { count: digits(total) })) +
+      (total > activeNodes.length ? ' · ' + tr('{count} on the map', { count: digits(activeNodes.length) }) : '') +
+      (dimmed ? ' · ' + tr('{count} dimmed', { count: digits(dimmed) }) : '')
+    selected = graph.filterYears(graphYears, counts, extras)
+    drawSelection()
+  }
+  // Only one worker lookup at a time. Discard replies for an old slider
+  // position, a different branch or a graph that has since been unmounted.
+  async function update() {
+    if (!overview || (graphYears.from == null && graphYears.unknown)) return display()
+    if (pending) return
+    pending = true
+    const range = { ...graphYears }
+    const revision = catalogSection.revision
+    try {
+      const result = await askIndex('filterSection', { revision, range })
+      if (graph !== mountedGraph || revision !== sectionJob || !result) return
+      pending = false
+      if (range.from !== graphYears.from || range.to !== graphYears.to || range.unknown !== graphYears.unknown)
+        return update()
+      display(result)
+    } catch {
+      pending = false
+      if (graph === mountedGraph && revision === sectionJob) toast(tr('This group could not be loaded.'))
+    }
+  }
+  bindYears(main, bounds, graphYears, yearDisplay, update)
+  update()
 }
 function drawSelection() {
   const node = activeNodes.find((n) => n.id === selected)
-  if (!node || !$('.graph aside')) return
+  const aside = $('.graph aside')
+  if (!aside) return
+  if (!node) {
+    aside.textContent = tr('No titles match these years. Adjust the range or reset the years.')
+    return
+  }
   const related = similar(node, activeNodes).slice(0, 4)
   const reason = entryCount() ? ranked.find((x) => x.item.id === selected)?.reason : ''
-  $('.graph aside').innerHTML = sidebar(node, related, reason)
+  aside.innerHTML = sidebar(node, related, reason)
 }
 function focusTitle(id, back = false) {
   const t = item(id)
   if (!t) return
+  if (page === 'graph' && !matchesYear(t.year, graphYears))
+    return toast(tr('This title is outside the selected years.'))
   if (page !== 'graph' || !activeNodes.some((n) => n.id === id)) {
     if (!catalog.has(id) && !entries[id]) {
       lookup.set(id, { ...t, cluster: undefined })

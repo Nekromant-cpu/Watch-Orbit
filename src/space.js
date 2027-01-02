@@ -1,6 +1,7 @@
 import { I, esc, choices, btn, helpButton, meta, kind } from './views.js'
 import { atlas } from './atlas.js'
 import { t as tr, locale } from './i18n.js'
+import { yearControls } from './year-controls.js'
 
 const digits = (n) => n.toLocaleString(locale)
 const titleCount = (n) => (n === 1 ? tr('1 title') : tr('{count} titles', { count: digits(n) }))
@@ -108,7 +109,7 @@ export function sidebar(t, related, reason) {
   )
 }
 
-export function graphPage({ mode, format, types, crumbs, total, labels, shown, history }) {
+export function graphPage({ mode, format, types, crumbs, total, labels, shown, history, ready = true }) {
   const all = mode === 'all'
   const top =
     '<section class="wrap graph"><div class="graph-head"><div class="with-help"><h1>' +
@@ -132,7 +133,7 @@ export function graphPage({ mode, format, types, crumbs, total, labels, shown, h
       tr('View'),
     ) +
     choices('graphType', types, format, tr('Title type')) +
-    '<span class="scope" data-total="' +
+    '<span class="scope" role="status" data-total="' +
     total +
     '">' +
     titleCount(total) +
@@ -198,7 +199,8 @@ export function graphPage({ mode, format, types, crumbs, total, labels, shown, h
           'Open a group to browse by decade and year. Watch Orbit uses the public IMDb dataset for personal use. Your ratings stay separate.',
         ) +
         '</p></div>'
-      : bar +
+      : (ready ? yearControls() : '') +
+        bar +
         (shown
           ? '<div class="graph-layout"><div class="space-wrap"><div class="space" role="group" tabindex="0" aria-label="' +
             tr(
@@ -215,7 +217,7 @@ export function graphPage({ mode, format, types, crumbs, total, labels, shown, h
             ) +
             '</p>'
           : '<div class="index-intro"><p>' +
-            (all ? tr('Loading group…') : tr('No titles are available in this view yet.')) +
+            (ready ? tr('No titles are available in this view yet.') : tr('Loading group…')) +
             '</p></div>')) +
     '</section>'
   )
