@@ -14,10 +14,20 @@ The [methods paper](methods.md) traces one synthetic profile through [recommenda
 2. `engine.js` gives each rated title a sparse vector of genres, topics, credited people and other metadata. Six stars are neutral. Seven to ten provide positive evidence and one to five provide negative evidence. Explicit note sentiment overrides the corresponding inferred evidence.
 3. Starting with high-rated titles, the engine compares a title with cluster centers that share at least one feature. It joins the best match above a cosine threshold of 0.4 or starts a new group. Genre features are important because many ratings have sparse metadata.
 4. `discovery.js` schedules independent requests across interests and formats before expanding a single group. The optional public index also shortlists titles per interest and format. The index weighs genre overlap, release period, vote count and a rating adjusted toward a prior for small samples.
-5. The final ranker uses the strongest matching group for each unseen title. Shared positive evidence within the group reinforces a match. Negative evidence can reduce the score across groups. Each result carries a reason and a reference title when available.
+5. The final ranker uses the strongest matching group for each eligible title. Shared positive evidence within the group reinforces a match. Negative evidence can reduce the score across groups. Each result carries a reason and a reference title when available.
 6. Reranking gives underrepresented groups a turn. Consecutive titles with the same franchise, cast, genre mix or format receive a penalty. Scores compare candidates in the current pool. They are not probabilities.
 
 The separation of interests and the retrieval and ranking stages draw on [MIND](https://arxiv.org/abs/1904.08030) and [ComiRec](https://arxiv.org/abs/2005.09347). Watch Orbit uses an interpretable local clustering algorithm. It does not train either paper's neural network and has no access to other users' histories. The tests cover behavior on controlled examples. They do not measure recommendation quality for the general population.
+
+## Discover filters
+
+The public index excludes known IDs from its bounded shortlist. The application adds all verified rated titles independently and deduplicates by IMDb ID before ranking. Discover chooses the personal rating mode after building the full profile. An explanation can cite another favorite only. Universe retains its own ranking. The carousel, cards, pagination and surprise selection share one eligibility check. Rated-only pagination uses the local pool.
+
+The app validates versioned local preferences at startup, restores the interest only after checking the account and loads the saved genre and year with the initial catalog requests. A missing rating choice allows public browsing with a notice when the account check fails. Applying a personal restriction explicitly keeps it active through an outage. A verified empty profile is a separate state.
+
+The [source decision](discovery-sources.md) records the remaining access constraints. No list reader, service directory or live offer lookup ships with the extension. The isolated browser test bundles synthetic sources in a temporary copy. Only a verified owner can restore a personal interest or list choice. A complete list snapshot adds eligible movies and series to the pool before scoring. An inaccessible or incomplete list blocks both inclusion and exclusion.
+
+Selected services and switch state are independent. Matching requires one current subscription offer for the same provider, title, type and country. A region change keeps missing selections visible. Unknown offers never qualify.
 
 ## Catalog and map
 

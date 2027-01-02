@@ -13,16 +13,18 @@ const id = createHash('sha256')
   .slice(0, 32)
   .replace(/./g, (n) => 'abcdefghijklmnop'[parseInt(n, 16)])
 await mkdir('.cache', { recursive: true })
-const ctx = await chromium.launchPersistentContext('', {
-  channel: process.env.BROWSER || 'chromium',
-  headless: true,
-  viewport: { width: 1440, height: 940 },
-  args: [
-    '--disable-extensions-except=' + root,
-    '--load-extension=' + root,
-    ...(process.env.FIXTURES ? ['--host-resolver-rules=MAP * ~NOTFOUND'] : []),
-  ],
-})
+const launch = (profile = '', extension = root) =>
+  chromium.launchPersistentContext(profile, {
+    channel: process.env.BROWSER || 'chromium',
+    headless: true,
+    viewport: { width: 1440, height: 940 },
+    args: [
+      '--disable-extensions-except=' + extension,
+      '--load-extension=' + extension,
+      ...(process.env.FIXTURES ? ['--host-resolver-rules=MAP * ~NOTFOUND'] : []),
+    ],
+  })
+const ctx = await launch()
 const errors = []
 ctx.on('page', (p) =>
   p.on('pageerror', (e) => {
@@ -109,6 +111,9 @@ try {
     assert.match(await page.locator('.grid .cardmeta').first().innerText(), /Serie/)
     await click('type:all')
     await click('filter')
+    assert.equal(await page.getByLabel('Your IMDb rating').inputValue(), 'unrated')
+    assert.equal(await page.locator('[name=provider]').count(), 0)
+    await page.getByLabel('Your IMDb rating').selectOption('any')
     await page.selectOption('select[name="genre"]', 'Sci-Fi')
     await click('apply')
     await page.waitForSelector('.more button:not([disabled])')
@@ -198,7 +203,8 @@ try {
   let current = 9,
     user = 'ur12345678'
   let reads = 0,
-    rejectRatings = false
+    rejectRatings = false,
+    extraRatings = false
   // Attach network interception before the synthetic account tab navigates.
   await page.addInitScript(() => {
     const api = globalThis.browser ?? chrome
@@ -243,12 +249,17 @@ try {
       ['tt0816692', 'Interstellar', 2014, current, ['Sci-Fi', 'Adventure']],
       ['tt5753856', 'Dark', 2017, 8, ['Sci-Fi', 'Mystery', 'Drama']],
       ['tt0133093', 'Matrix', 1999, 7, ['Sci-Fi', 'Action']],
+      ...(extraRatings
+        ? Array.from({ length: 30 }, (_, i) => ['tt' + (1000000 + i), 'Movie ' + i, 2020, 9, ['Action']])
+        : []),
     ].map(([id, title, year, value, genres]) => ({
       node: {
         title: {
           id,
           titleText: { text: title },
           releaseYear: { year },
+          runtime: { seconds: 5400 },
+          ratingsSummary: { aggregateRating: 7.8 },
           genres: { genres: genres.map((text) => ({ text })) },
           titleType: { id: title === 'Dark' ? 'tvSeries' : 'movie', isSeries: title === 'Dark' },
         },
@@ -279,6 +290,52 @@ try {
   await page.waitForSelector('.hero-reason')
   await page.waitForLoadState('networkidle', { timeout: 14000 }).catch(() => {})
   await shot('personal')
+  if (checkCatalog) {
+    extraRatings = true
+    await page.reload()
+    await page.waitForSelector('.signal.green')
+    await page.waitForSelector('.hero')
+    await click('filter')
+    await page.getByLabel('Your IMDb rating').selectOption('rated')
+    await click('apply')
+    await page.waitForSelector('.hero .primary[data-act^="details:tt100"]')
+    const cards = page.locator('.grid .card')
+    assert.equal(await cards.count(), 24)
+    await click('more')
+    assert.equal(await cards.count(), 32)
+    assert.equal(await page.locator('.grid .rated').count(), 32)
+    const picks = await page
+      .locator('.grid .opener,.hero .primary')
+      .evaluateAll((elements) => elements.map((el) => el.dataset.act))
+    assert.equal(new Set(picks).size, 33)
+    await click('type:series')
+    assert.equal(await cards.count(), 1)
+    assert.equal(await page.locator('.hero').count(), 0)
+    await click('random')
+    await page.waitForSelector('dialog a[href="https://www.imdb.com/title/tt5753856/"]')
+    await click('close')
+    await click('filter')
+    for (const [name, value] of Object.entries({ genre: 'Sci-Fi', score: '7', year: '2017', mins: '90' }))
+      await page.selectOption('#filters [name=' + name + ']', value)
+    await click('apply')
+    assert.equal(await cards.count(), 1)
+    await click('filter')
+    await page.selectOption('select[name=score]', '8')
+    await click('apply')
+    assert.equal(await cards.count(), 0)
+    await click('reset')
+    await page.waitForSelector('.hero')
+    assert.equal(await page.locator('.grid .rated').count(), 0)
+    assert.ok(!picks.includes(await page.locator('.hero .primary').getAttribute('data-act')))
+    await click('filter')
+    await page.getByLabel('Your IMDb rating').selectOption('any')
+    await click('apply')
+    await page.waitForSelector('.grid .rated')
+    await click('reset')
+    extraRatings = false
+    await page.reload()
+    await page.waitForSelector('.signal.green')
+  }
   await click('nav:rated')
   await click('note:tt0816692')
   await page.fill('#note', 'I like time travel and music, but not violence.')
@@ -301,14 +358,19 @@ try {
   assert.match(await rated.innerText(), /6\/10/)
   assert.match(await rated.innerText(), /time travel/)
   assert.ok(reads >= 2)
+  await click('nav:home')
+  await page.locator('[data-act^="interest:i-"]').first().click()
   user = 'ur87654321'
   await page.reload()
   await page.waitForSelector('.signal.green')
+  await page.waitForSelector('[data-act="interest:"][aria-pressed=true]')
   await click('nav:rated')
   assert.doesNotMatch(await rated.innerText(), /time travel/)
   user = 'ur12345678'
   await page.reload()
   await page.waitForSelector('.signal.green')
+  await page.waitForSelector('[data-act^="interest:i-"][aria-pressed=true]')
+  await click('reset')
   await click('nav:rated')
   assert.match(await rated.innerText(), /time travel/)
   await click('settings')
@@ -329,6 +391,15 @@ try {
   if (checkCatalog) {
     await page.setViewportSize({ width: 360, height: 640 })
     await page.waitForSelector('.hero-reason')
+    await click('filter')
+    const rating = page.getByLabel('Deine IMDb-Bewertung')
+    await rating.focus()
+    await rating.press('ArrowDown')
+    assert.equal(await rating.inputValue(), 'rated')
+    assert.ok(await page.locator('dialog').evaluate((el) => el.scrollWidth <= el.clientWidth))
+    await click('apply')
+    await page.waitForSelector('.grid .rated')
+    await click('reset')
     await checkHelp('recommendations', 'Warum diese Auswahl?', /Familienfilme/)
     await click('nav:graph')
     await checkHelp('universe', 'So liest du den Filmkosmos', /Eine Linie/)
@@ -343,9 +414,15 @@ try {
   assert.equal(await page.locator('[data-act="nav:rated"]').innerText(), 'Ratings')
   await click('close')
   if (checkCatalog) await checkCatalog(click)
+  await click('nav:home')
+  await click('filter')
+  await page.getByLabel('Your IMDb rating').selectOption('rated')
+  await click('apply')
   rejectRatings = true
   await page.reload()
   await page.waitForSelector('.signal:not(.loading)')
+  await page.getByText('Your ratings are unavailable').waitFor()
+  assert.equal(await page.locator('.hero,.grid .card').count(), 0)
   await click('settings')
   assert.match(await page.locator('.settings [data-status]').innerText(), /IMDb rejected the ratings request/)
   const before = reads
@@ -369,6 +446,8 @@ try {
   await page.waitForSelector('.signal.green')
   assert.equal(reads, before + 1)
   await click('close')
+  await page.waitForSelector('.grid .rated')
+  await click('reset')
   const personal = await ctx.newPage()
   await personal.goto(aliasURL)
   await page.bringToFront()
@@ -395,4 +474,9 @@ try {
   console.log('IMDb test account, updated rating, note and reload OK')
 } finally {
   await ctx.close()
+}
+
+if (process.env.FIXTURES) {
+  const { checkRestart } = await import('./filter-restart.mjs')
+  await checkRestart(launch, 'chrome-extension://' + id + '/index.html', root)
 }

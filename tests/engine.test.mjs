@@ -238,6 +238,60 @@ test('Exclude seen, rated and hidden titles while keeping saved ones', () => {
   assert.ok(recommend(items, {}).every((x) => x.sourceId === null && Number.isFinite(x.score)))
 })
 
+test('Rediscovery keeps separate interests and full evidence without self references', () => {
+  const items = [
+    sparse('Kids', 'Family', 'Animation'),
+    sparse('Chase', 'Action', 'Thriller'),
+    sparse('Puppets', 'Family', 'Animation'),
+    sparse('Race', 'Action', 'Thriller'),
+    film('Series', ['Time travel'], { type: 'series', score: 9 }),
+    film('Hidden'),
+    film('Secret'),
+    film('Seen'),
+  ]
+  const entries = {
+    Kids: { rating: 10, note: 'I loved the time travel.' },
+    Chase: { rating: 9 },
+    Race: { rating: 6 },
+    Hidden: { rating: 8, hidden: true },
+    Secret: { hidden: true },
+    Seen: { seen: true },
+  }
+  const all = recommend(items, entries, 'any')
+  const rated = recommend(items, entries, 'rated')
+  const fresh = recommend(items, entries)
+  assert.deepEqual(ids(rated).sort(), ['Chase', 'Kids', 'Race'])
+  assert.deepEqual(ids(fresh).sort(), ['Puppets', 'Series'])
+  assert.deepEqual(
+    all.filter((x) => !entries[x.item.id]),
+    fresh,
+  )
+  assert.deepEqual(
+    all.filter((x) => entries[x.item.id]),
+    rated,
+  )
+  const byId = Object.fromEntries(all.map((x) => [x.item.id, x]))
+  assert.equal(byId.Series.sourceId, 'Kids')
+  assert.equal(byId.Puppets.interestId, byId.Kids.interestId)
+  assert.notEqual(byId.Kids.interestId, byId.Chase.interestId)
+  for (const { item, sourceId, reason } of rated) {
+    assert.notEqual(sourceId, item.id)
+    assert.ok(!reason.includes(item.title))
+    if (!sourceId) assert.equal(reason, '')
+  }
+  assert.deepEqual(recommend(items, {}, 'rated'), [])
+  assert.deepEqual(recommend(items, {}, 'any'), recommend(items))
+})
+
+test('A rated title can cite another favorite even if its own evidence is stronger', () => {
+  const items = [sparse('First', 'Drama'), sparse('Second', 'Drama')]
+  const rows = recommend(items, { First: { rating: 10 }, Second: { rating: 8 } }, 'rated')
+  assert.deepEqual(
+    rows.map((x) => x.sourceId),
+    ['Second', 'First'],
+  )
+})
+
 test('One rating can shift a recommendation in either direction', () => {
   const favorite = film('Earth', ['Space'])
   const items = [favorite, film('Hotel', ['Satire'], { score: 8 }), film('Mars', ['Space'])]

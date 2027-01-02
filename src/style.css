@@ -816,6 +816,89 @@ select {
   font-size: 14px;
   margin-top: 18px;
 }
+#filters .setting-row {
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.services,
+.service-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  font-size: 14px;
+}
+.services {
+  margin: 20px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 14px;
+}
+.services legend {
+  color: var(--muted);
+}
+.service-bar {
+  margin-bottom: 20px;
+  color: var(--muted);
+}
+.services label,
+.service-bar label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: white;
+  cursor: pointer;
+}
+.services input,
+.service-bar input {
+  margin: 0;
+  accent-color: var(--accent);
+  width: 18px;
+  height: 18px;
+}
+.service-bar input {
+  appearance: none;
+  background: #394450;
+  width: 36px;
+  height: 21px;
+  padding: 2px;
+  border-radius: 14px;
+}
+.service-bar input::after {
+  content: '';
+  display: block;
+  background: white;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+}
+.service-bar input:checked {
+  background: var(--accent);
+}
+.service-bar input:checked::after {
+  transform: translateX(15px);
+  background: var(--bg);
+}
+@media (max-width: 470px) {
+  #filters .setting-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 5px;
+    padding: 0;
+    border: 0;
+  }
+  #filters select {
+    max-width: 100%;
+    width: 100%;
+  }
+  #filters + .dialog-actions {
+    position: sticky;
+    bottom: 0;
+    background: var(--panel);
+    border-top: 1px solid var(--line);
+    padding: 12px 0;
+    margin-bottom: -12px;
+  }
+}
 
 /* Modals */
 dialog {
