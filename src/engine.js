@@ -438,11 +438,12 @@ export function taste(titles, entries = {}) {
     .map((x) => label(x.key))
 }
 
-function reference(matches) {
+function reference(matches, candidateId) {
   const candidates = new Map()
   let best
   for (const { key, score, local } of matches) {
     for (const ref of local.sources) {
+      if (ref.item.id === candidateId) continue
       if (!candidates.has(ref.item)) candidates.set(ref.item, { item: ref.item, score: 0, strongest: 0 })
       const candidate = candidates.get(ref.item)
       const strength = score * ref.score
@@ -488,12 +489,13 @@ function reason(match, conflict, source, total) {
 
 const franchise = (item) => fold(item.title.split(/:| – | - /)[0]).replace(/\s+(?:\d+|ii|iii|iv|vi{0,3})$/, '')
 
-export function recommend(titles, entries = {}) {
+export function recommend(titles, entries = {}, rating = 'unrated') {
   const { stats, familiar } = profile(titles, entries)
   const result = []
   for (const item of titles) {
     const entry = entries[item.id]
-    if (entry?.seen || entry?.rating || entry?.hidden) continue
+    if (entry?.hidden || entry?.seen) continue
+    if (rating !== 'any' && Boolean(entry?.rating) !== (rating === 'rated')) continue
     const { weights, length } = features(item)
     const scores = new Map()
     let penalty = 0,
@@ -534,7 +536,7 @@ export function recommend(titles, entries = {}) {
     }
     if (signal && familiar.has(franchise(item))) signal *= 0.89
     const total = signal - penalty
-    const source = total > 0 ? reference(winner.matches) : null
+    const source = total > 0 ? reference(winner.matches, item.id) : null
     const quality = (item.score || 7) - 7
     // Keep public scores a weak tie-breaker once personal evidence exists.
     const prior = stats.size ? 0.025 * Math.max(-2, Math.min(1.6, quality)) : 0.05 * quality
@@ -542,7 +544,8 @@ export function recommend(titles, entries = {}) {
     result.push({
       item,
       score,
-      reason: reason(winner?.best, conflict, source, total),
+      // Cards, details and featured picks already show the viewer's own rating.
+      reason: entry?.rating && !source ? '' : reason(winner?.best, conflict, source, total),
       sourceId: source?.item.id ?? null,
       interestId: total > 0 ? (winner.group?.id ?? null) : null,
     })

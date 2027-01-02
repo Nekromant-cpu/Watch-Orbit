@@ -5,6 +5,10 @@ import { query, fetchTitle, searchTitles, translate, unique } from './catalog.js
 import { accountURL, accountErrors, loadAccount } from './imdb.js'
 import { atlas, activateIndex, askIndex, cancelIndex, forgetIndex } from './atlas.js'
 import { genres, planQueries, profileQueries, runQueue, graphNodes } from './discovery.js'
+import { accepts, filterDefaults, restoreFilters, runtimes, scores } from './filters.js'
+import { offerSource, listSource } from './filter-sources.js'
+import { listFilter, ownedLists, restoreLists } from './membership.js'
+import { included, restoreServices, servicePicker, serviceSwitch } from './subscriptions.js'
 import { graphPage, sidebar, indexSettings } from './space.js'
 import { mountGraph } from './graph.js'
 import { allYears, matchesYear, yearBounds } from './year-range.js'
@@ -36,7 +40,8 @@ const api = globalThis.browser ?? chrome
 const $ = (s) => document.querySelector(s)
 const main = $('#main'),
   dialog = $('#dialog')
-const filterDefaults = { genre: '', score: 0, mins: 0, year: 0 }
+const ratingLabels = () => ({ unrated: tr('Unrated only'), rated: tr('Rated only'), any: tr('Any') })
+const offers = offerSource()
 const types = () => [
   ['all', tr('All')],
   ['movie', tr('Movies')],
@@ -69,8 +74,13 @@ let account = 'loading',
   accountID = '',
   entries = {},
   page = 'home',
-  format = 'all',
   filters = { ...filterDefaults },
+  ratingSelected = false,
+  needsAccount = false,
+  services = restoreServices(),
+  lists = restoreLists(),
+  directory = null,
+  membership = listFilter(null, '', lists),
   slide = 0,
   limit = 24,
   region = 'de'
@@ -99,7 +109,8 @@ let view = '',
 let firstLoad = true,
   refreshQueued = false
 const entryCount = () => Object.keys(entries).length
-const item = (id) => catalog.get(id) || lookup.get(id) || indexPicks.get(id) || graphItems.get(id)
+const item = (id) =>
+  catalog.get(id) || lookup.get(id) || indexPicks.get(id) || graphItems.get(id) || membership?.extras.get(id)
 // Live provider results and the account query can arrive in either order.
 // Prefer the finer IMDb genres without dropping localized descriptions or artwork.
 function storeTitle(title) {
@@ -120,13 +131,18 @@ function storeTitle(title) {
 }
 const titles = () =>
   unique([
+    ...(page === 'home' && membership ? membership.extras.values() : []),
     ...indexPicks.values(),
     ...Object.keys(entries).map(item).filter(Boolean),
     ...[...searched].map(item).filter(Boolean),
     ...catalog.values(),
   ])
 const ratedTitles = () => Object.keys(entries).map(item).filter(Boolean)
-const available = (x) => accepts(x.item) && (!interest || x.interestId === interest)
+const available = (x) =>
+  membership?.allows(x.item.id) &&
+  accepts(x.item, filters) &&
+  (!interest || x.interestId === interest) &&
+  included(x.item, region, services, offers)
 const accountInfo = () => accountText(account, entryCount(), progress, rawCount)
 const profileKey = (id, uid = accountID) => 'note.' + uid + '.' + id
 function toast(text) {
@@ -174,6 +190,7 @@ async function loadPage(type, params) {
   return pages.get(key)
 }
 function requests(params) {
+  const { format } = filters
   return (format === 'all' ? ['movie', 'series'] : [format]).map((type) => loadPage(type, params))
 }
 async function loadInitial() {
@@ -188,6 +205,9 @@ async function loadInitial() {
     loadPage('series', { mode: 'trending' }),
     loadPage('movie', { year }),
     loadPage('series', { year }),
+    ...(filters.rating !== 'rated' && (filters.genre || filters.year)
+      ? requests({ genre: filters.genre, year: filters.year })
+      : []),
   ])
   if (requestedLocale !== locale) return
   feedError = catalog.size === 0
@@ -231,7 +251,7 @@ async function discover(includeLive = true) {
 }
 function clearPersonal() {
   generation++
-  if (accountID && ['note', 'details', 'search'].includes(view)) close()
+  if (accountID && ['note', 'details', 'search', 'filter'].includes(view)) close()
   rawCount = 0
   ratedQuery = ''
   ratedLimit = 36
@@ -245,6 +265,9 @@ function clearPersonal() {
   indexPicks.clear()
   entries = {}
   accountID = ''
+  directory = null
+  lists = restoreLists()
+  membership = listFilter(null, '', lists)
   interest = ''
   history = []
   graphGroup = ''
@@ -261,6 +284,8 @@ async function refreshAccount() {
       clearPersonal()
       return
     }
+    const key = 'discover.' + result.user
+    const saved = accountID !== result.user ? await api.storage.local.get(key).catch(() => ({})) : null
     const notes = await api.storage.sync.get(null).catch(() => {
       toast(tr('Could not load your notes.'))
       return {}
@@ -287,6 +312,12 @@ async function refreshAccount() {
     for (const id of Object.keys(entries)) if (catalog.has(id)) storeTitle(catalog.get(id))
     account = 'ok'
     accountID = result.user
+    if (saved) {
+      lists = restoreLists(saved[key])
+      interest = typeof saved[key]?.interest === 'string' ? saved[key].interest : ''
+    }
+    directory = listSource(accountID)
+    membership = listFilter(directory, accountID, lists)
     if (!firstLoad && changed) toast(tr('Your IMDb ratings are up to date.'))
     if (changed) {
       slide = 0
@@ -349,6 +380,28 @@ api.tabs.getCurrent().then((tab) => {
   })
 })
 
+function noPicks(blocked, unknownOffers, reset) {
+  const message = (title, hint) =>
+    empty('SlidersHorizontal', title, hint, reset ? tr('Clear filters') : '', 'reset')
+  if (!membership)
+    return message(tr('List unavailable'), tr('Choose an accessible list or clear the list filter.'))
+  if (blocked)
+    return message(
+      tr('Your ratings are unavailable'),
+      tr('Check your IMDb connection or choose Any under Your IMDb rating.'),
+    )
+  if (services.enabled && !services.providers.length)
+    return message(tr('No verified matches'), tr('Choose a service in Filters.'))
+  if (unknownOffers)
+    return message(tr('No verified matches'), tr('Check your region or turn off the subscription filter.'))
+  return message(
+    tr('No matches'),
+    filters.rating === 'rated'
+      ? tr('Change your filters or rate more titles on IMDb.')
+      : tr('Load more titles or change your filters.'),
+  )
+}
+
 function render() {
   mountedGraph?.destroy()
   mountedGraph = null
@@ -357,14 +410,18 @@ function render() {
   const personal = entryCount() > 0
   groups = interests(entries, ratedTitles())
   if (interest && !groups.some((g) => g.id === interest)) interest = ''
-  ranked = recommend(titles(), entries)
+  // The index shortlists unseen titles. The full verified set is already in titles().
+  const missingRatings = account !== 'ok' && filters.rating !== 'any'
+  const blocked = (missingRatings && ratingSelected) || (account !== 'ok' && needsAccount) || !membership
+  ranked =
+    page === 'home' && blocked ? [] : recommend(titles(), entries, page === 'home' ? filters.rating : 'unrated')
   if (page === 'rated') return renderRated()
   if (page === 'graph') return renderGraph()
-  if (waiting && !ranked.length) {
+  if ((waiting && !ranked.length && !blocked) || account === 'loading') {
     main.innerHTML = '<div class="state">' + empty('Orbit', tr('Loading movies and series …'), '') + '</div>'
     return
   }
-  if (feedError && !catalog.size && !ranked.length) {
+  if (feedError && !catalog.size && !ranked.length && !blocked && !personal) {
     main.innerHTML =
       '<div class="state">' +
       empty(
@@ -377,7 +434,12 @@ function render() {
       '</div>'
     return
   }
-  const eligible = ranked.filter(available)
+  let unknownOffers = false
+  const eligible = ranked.filter((x) => {
+    const result = available(x)
+    if (result === null) unknownOffers = true
+    return result
+  })
   const shelf = personal ? diversify(eligible, Math.min(limit + 1, 120)) : eligible
   const shelfItems = shelf.filter((x) => x.item.description && (x.item.background || x.item.poster))
   const preferred = personal
@@ -387,18 +449,25 @@ function render() {
   if (slide >= slides.length) slide = 0
   const current = slides[slide]?.item.id
   const grid = shelf.filter((x) => x.item.id !== current)
-  const active = Object.values(filters).filter(Boolean).length
+  const active =
+    Object.keys(filterDefaults).filter((key) => filters[key] !== filterDefaults[key]).length +
+    Number(lists.watchlist !== 'any') +
+    Number(lists.custom !== 'any')
+  const ratedOnly = filters.rating === 'rated'
+  const canReset = active || interest || blocked || services.providers.length || services.enabled
+  const canLoad =
+    !blocked && (!services.enabled || (offers && services.providers.length)) && (!ratedOnly || grid.length > limit)
   main.innerHTML =
-    hero(slides, slide, personal) +
+    hero(slides, slide, personal, entries) +
     '<section class="wrap discovery ' +
     (!slides.length ? 'no-hero' : '') +
     '">' +
     '<div class="section-title"><div class="with-help"><h2>' +
-    (personal ? tr('Recommended for you') : tr('Popular now')) +
+    (ratedOnly ? tr('Rated by you') : personal ? tr('Recommended for you') : tr('Popular now')) +
     '</h2>' +
     helpButton(false) +
     '</div>' +
-    choices('type', types(), format, tr('Title type')) +
+    choices('type', types(), filters.format, tr('Title type')) +
     '<div class="filters">' +
     btn('random', 'Shuffle', tr('Surprise me'), 'icon outline', 18) +
     '<button class="btn outline" data-act="filter">' +
@@ -407,10 +476,25 @@ function render() {
     (active ? ' (' + active + ')' : '') +
     '</button></div></div>' +
     interestBar() +
-    (active
+    serviceSwitch(region, services, offers) +
+    (unknownOffers && services.providers.length
+      ? '<p class="seeds" role="status">' + tr('Titles with unverified subscription offers are hidden.') + '</p>'
+      : '') +
+    (missingRatings && !blocked
+      ? '<p class="seeds" role="status">' +
+        tr('Showing the public catalog. IMDb rating status is unknown.') +
+        '</p>'
+      : '') +
+    (canReset
       ? '<div class="chips active-filter">' +
         chips(
           [
+            filters.format !== 'all' && types().find(([key]) => key === filters.format)[1],
+            interest && groups.find((g) => g.id === interest).label,
+            missingRatings && blocked && !ratedOnly && tr('Unrated only'),
+            lists.watchlist !== 'any' && watchlistLabels()[lists.watchlist],
+            lists.custom !== 'any' && customLabels()[lists.custom],
+            filters.rating === 'any' ? tr('Rated and unrated') : ratedOnly && tr('Rated only'),
             translate(filters.genre),
             filters.year,
             filters.score && tr('{n}+ stars', { n: filters.score }),
@@ -427,18 +511,16 @@ function render() {
           .map((x) => card(x.item, entries, personal ? x.reason : ''))
           .join('') +
         '</div>'
-      : empty(
-          'SlidersHorizontal',
-          tr('No more results'),
-          tr('Load more titles or change your filters.'),
-          active ? tr('Clear filters') : '',
-          'reset',
-        )) +
-    '<div class="more"><button class="btn outline" data-act="more" ' +
-    (loadingMore ? 'disabled' : '') +
-    '>' +
-    (loadingMore ? tr('Loading …') : tr('Discover more') + ' ' + I('ChevronDown', 16)) +
-    '</button></div>' +
+      : current
+        ? ''
+        : noPicks(blocked, unknownOffers, canReset)) +
+    (canLoad
+      ? '<div class="more"><button class="btn outline" data-act="more" ' +
+        (loadingMore ? 'disabled' : '') +
+        '>' +
+        (loadingMore ? tr('Loading …') : tr('Discover more') + ' ' + I('ChevronDown', 16)) +
+        '</button></div>'
+      : '') +
     (!personal && account !== 'loading'
       ? '<div class="connect"><div><h3>' +
         tr('Personal recommendations') +
@@ -496,15 +578,6 @@ function interestBar() {
         ) +
         '</p>'
       : '')
-  )
-}
-function accepts(t) {
-  return (
-    (format === 'all' || format === t.type) &&
-    (!filters.genre || t.genres.includes(filters.genre)) &&
-    (!filters.year || filters.year === t.year) &&
-    (!filters.mins || (t.runtime > 0 && t.runtime <= filters.mins)) &&
-    t.score >= filters.score
   )
 }
 function renderRated() {
@@ -1042,8 +1115,10 @@ function searchResults() {
         '</div>'
   }, 380)
 }
+const watchlistLabels = () => ({ any: tr('Any'), include: tr('On Watchlist'), exclude: tr('Not on Watchlist') })
+const customLabels = () => ({ any: tr('Any'), include: tr('On this list'), exclude: tr('Not on this list') })
 function showFilters() {
-  const picker = (id, label, pairs) =>
+  const picker = (id, label, pairs, values = filters) =>
     '<label class="setting-row">' +
     label +
     '<select name="' +
@@ -1052,15 +1127,31 @@ function showFilters() {
     pairs
       .map(
         ([key, text]) =>
-          '<option value="' + key + '" ' + (filters[id] === key ? 'selected' : '') + '>' + esc(text) + '</option>',
+          '<option value="' +
+          esc(key) +
+          '" ' +
+          (values[id] === key ? 'selected' : '') +
+          '>' +
+          esc(text) +
+          '</option>',
       )
       .join('') +
     '</select></label>'
+  const owned = ownedLists(directory, accountID)
+  const options = owned.map((list, i) => [
+    list.id,
+    owned.some((other) => other !== list && other.name === list.name)
+      ? list.name + ' (' + (i + 1) + ')'
+      : list.name,
+  ])
+  if (lists.listId && !owned.some((list) => list.id === lists.listId))
+    options.push([lists.listId, tr('List unavailable')])
   modal(
     'filter',
     '<div class="body"><h2 id="modal-heading">' +
       tr('Filter recommendations') +
       '</h2><form id="filters">' +
+      picker('rating', tr('Your IMDb rating'), Object.entries(ratingLabels())) +
       picker('genre', 'Genre', [
         ['', tr('All genres')],
         ...genres.map((g) => [g, translate(g)]).sort((a, b) => a[1].localeCompare(b[1], locale)),
@@ -1074,12 +1165,20 @@ function showFilters() {
       ]) +
       picker('mins', tr('Runtime per movie or episode'), [
         [0, tr('Any')],
-        ...[30, 45, 60, 90, 120, 150].map((n) => [n, tr('Up to {n} min', { n })]),
+        ...runtimes.map((n) => [n, tr('Up to {n} min', { n })]),
       ]) +
       picker('score', tr('Catalog rating'), [
         [0, tr('Any')],
-        ...[6, 7, 8, 9].map((n) => [n, tr('At least {n} / 10', { n })]),
+        ...scores.map((n) => [n, tr('At least {n} / 10', { n })]),
       ]) +
+      servicePicker(region, services, offers) +
+      (directory || !membership
+        ? picker('watchlist', tr('IMDb Watchlist'), Object.entries(watchlistLabels()), lists) +
+          picker('listId', tr('Custom IMDb list'), [['', tr('Choose a list')], ...options], lists) +
+          picker('custom', tr('List membership'), Object.entries(customLabels()), lists)
+        : '<p class="hint">' +
+          tr('IMDb Watchlist and custom lists are unavailable. Check streaming options in title details.') +
+          '</p>') +
       '</form><div class="dialog-actions"><button class="text-btn" data-act="reset">' +
       tr('Reset') +
       '</button><button class="btn primary" data-act="apply">' +
@@ -1089,8 +1188,11 @@ function showFilters() {
 }
 let loadNumber = 0
 async function expand(reset = false) {
-  if (!reset && ranked.filter(available).length > limit + 1) {
-    limit += 24
+  if (
+    filters.rating === 'rated' ||
+    (!reset && ranked.filter(available).length > limit + Number(slides.length > 0))
+  ) {
+    if (!reset) limit += 24
     render()
     return
   }
@@ -1105,7 +1207,7 @@ async function expand(reset = false) {
     jobs.push(
       runQueue(
         planQueries(active, item, loadNumber)
-          .filter(([type]) => format === 'all' || type === format)
+          .filter(([type]) => filters.format === 'all' || type === filters.format)
           .map(
             ([type, p]) =>
               () =>
@@ -1122,8 +1224,28 @@ async function expand(reset = false) {
   limit += reset ? 0 : 24
   if (page === 'home') render()
 }
+function saveFilters(personal = false) {
+  if (personal) needsAccount = Boolean(interest || lists.watchlist !== 'any' || lists.custom !== 'any')
+  const saved = { discovery: { version: 1, ...filters, services, needsAccount } }
+  if (!ratingSelected) delete saved.discovery.rating
+  if (accountID && personal) {
+    const key = 'discover.' + accountID
+    if (needsAccount || lists.listId) saved[key] = { interest, ...lists }
+    else api.storage.local.remove(key).catch(() => toast(tr('Could not save your filters.')))
+  }
+  api.storage.local.set(saved).catch(() => toast(tr('Could not save your filters.')))
+}
 function resetFilter() {
   filters = { ...filterDefaults }
+  ratingSelected = false
+  needsAccount = false
+  services = restoreServices()
+  interest = ''
+  lists = restoreLists()
+  membership = listFilter(directory, accountID, lists)
+  const keys = ['discovery']
+  if (accountID) keys.push('discover.' + accountID)
+  api.storage.local.remove(keys).catch(() => toast(tr('Could not save your filters.')))
   limit = 24
   loadNumber = 0
   slide = 0
@@ -1210,12 +1332,21 @@ async function act(action) {
       return resetFilter()
     case 'apply': {
       const form = new FormData($('#filters'))
+      ratingSelected = true
+      services = restoreServices({ enabled: services.enabled, providers: form.getAll('provider') })
+      if (accountID && form.has('watchlist')) {
+        lists = restoreLists(Object.fromEntries(form))
+        membership = listFilter(directory, accountID, lists)
+      }
       filters = {
+        format: filters.format,
+        rating: form.get('rating'),
         genre: form.get('genre'),
         score: Number(form.get('score')),
         mins: Number(form.get('mins')),
         year: Number(form.get('year')),
       }
+      saveFilters(true)
       slide = 0
       limit = 24
       close()
@@ -1223,6 +1354,7 @@ async function act(action) {
     }
     case 'interest':
       interest = key
+      saveFilters(true)
       slide = 0
       limit = 24
       loadNumber = 0
@@ -1237,7 +1369,8 @@ async function act(action) {
       if (view === 'settings') showSettings()
       return refreshAccount()
     case 'type':
-      format = key
+      filters.format = key
+      saveFilters()
       slide = 0
       limit = 24
       loadNumber = 0
@@ -1295,6 +1428,15 @@ document.addEventListener('input', (e) => {
   }
 })
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'subscriptions') {
+    services.enabled = e.target.checked
+    saveFilters()
+    limit = 24
+    slide = 0
+    render()
+    $('#subscriptions')?.focus({ preventScroll: true })
+    return
+  }
   if (e.target.id === 'notes-file') {
     const file = e.target.files[0]
     e.target.value = ''
@@ -1312,6 +1454,7 @@ document.addEventListener('change', async (e) => {
   }
   if (e.target.id === 'region') {
     region = e.target.value
+    if (page === 'home') render()
     try {
       await api.storage.sync.set({ region })
     } catch {
@@ -1341,7 +1484,11 @@ function applyLanguage(next) {
 api.storage.onChanged.addListener((changes, area) => {
   if (area !== 'sync') return
   if (changes.language && view !== 'note') applyLanguage(changes.language.newValue || 'en')
-  if (changes.region) region = changes.region.newValue || 'de'
+  if (changes.region) {
+    region = changes.region.newValue || 'de'
+    if (page === 'home') render()
+    if (view === 'filter') showFilters()
+  }
   let dirty = false
   for (const [key, change] of Object.entries(changes)) {
     const id = key.split('.').at(-1)
@@ -1356,13 +1503,19 @@ api.storage.onChanged.addListener((changes, area) => {
   }
 })
 async function start() {
-  const prefs = await api.storage.sync.get(['language', 'region']).catch(() => ({}))
+  const [prefs, local] = await Promise.all([
+    api.storage.sync.get(['language', 'region']).catch(() => ({})),
+    api.storage.local.get(['discovery', 'useAtlas']).catch(() => ({})),
+  ])
+  filters = restoreFilters(local.discovery)
+  ratingSelected = local.discovery?.version === 1 && filters.rating === local.discovery.rating
+  needsAccount = local.discovery?.version === 1 && local.discovery.needsAccount === true
+  if (local.discovery?.version === 1) services = restoreServices(local.discovery.services)
   if (['de', 'ch', 'at'].includes(prefs.region)) region = prefs.region
   setLanguage(prefs.language)
   document.title = tr('Watch Orbit · Discover movies and series')
   loadInitial()
   refreshAccount()
-  const { useAtlas } = await api.storage.local.get('useAtlas').catch(() => ({}))
-  if (useAtlas) loadIndex({ automatic: true })
+  if (local.useAtlas) loadIndex({ automatic: true })
 }
 start()

@@ -21,6 +21,10 @@ While Watch Orbit is open it checks whether the active tab in the same window vi
 
 Notes are keyed by IMDb account and title in browser sync storage. The interface language and JustWatch region use the same storage. A configured browser sync service may transmit these values to other installations of that browser. Firefox, Chrome and Edge have separate sync services. Local removal can discard notes. Sync quotas can prevent saves, in which case the editor displays an error.
 
+Discover filter choices stay in extension-local storage in this browser profile. Type, personal rating mode, genre, year, runtime and catalog threshold apply across accounts. A selected interest is scoped to the verified account and identified by a seed title ID, which can reveal a viewing preference. Reset clears shared choices and the active account's selection.
+
+[List and offer access](docs/discovery-sources.md) remains unavailable. In the isolated test integration, provider IDs and switch state are shared within the browser profile. The verified account scopes list IDs and modes. No rating values, recommendation results, list names, list contents or streaming offers are saved with the filters.
+
 The public IMDb index stays in this browser's IndexedDB. It contains no personal ratings or notes. Live catalog providers receive search text, title IDs, genre, language and year queries. Image providers can infer which posters are displayed. No personal star values or note text are sent to those providers.
 
 External links open IMDb, JustWatch or the methods paper on GitHub. The Discover and Universe help dialogs run locally. Only following the paper link opens GitHub in a new tab, using a fixed URL with a section heading and no referrer, account or list identifiers, ratings or notes.

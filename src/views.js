@@ -331,7 +331,7 @@ function summary(t) {
   const end = text.slice(0, 170).search(/[?!.](?=\s[^.]*$)/)
   return end > 66 ? text.slice(0, end + 1) : text.slice(0, 160).replace(/[\s,–:]+\S*$/, '') + '…'
 }
-export function hero(list, index, personal) {
+export function hero(list, index, personal, entries = {}) {
   if (!list.length) return ''
   const { item: t, reason } = list[index]
   return (
@@ -341,7 +341,13 @@ export function hero(list, index, personal) {
     backdrop(t) +
     '<div class="hero-inner wrap"><div class="hero-copy"><div class="eyebrow">' +
     I('Sparkles', 18) +
-    esc(personal ? tr('Your top pick') : tr('In focus')) +
+    esc(
+      entries[t.id]
+        ? tr('Your IMDb rating · {rating}/10', { rating: entries[t.id].rating })
+        : personal
+          ? tr('Your top pick')
+          : tr('In focus'),
+    ) +
     '</div>' +
     '<h1 class="' +
     (t.title.length > 28 ? 'smalltitle' : t.title.length > 17 ? 'midtitle' : '') +
