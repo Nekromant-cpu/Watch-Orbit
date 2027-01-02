@@ -1,9 +1,6 @@
-// Access is unavailable. See docs/discovery-sources.md.
-// Only isolated tests supply synthetic sources. Nothing is read from web pages.
-export function offerSource() {
-  return null
-}
+export { listSource } from './imdb-lists.js'
 
-export function listSource() {
+// Only isolated tests supply streaming offers. See docs/discovery-sources.md.
+export function offerSource() {
   return null
 }

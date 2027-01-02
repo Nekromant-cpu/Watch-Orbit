@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core'
 import { fixtures } from './fixtures.mjs'
+import { listResponse } from './list-fixture.mjs'
 import { resolve } from 'node:path'
 import { mkdir } from 'node:fs/promises'
 import assert from 'node:assert/strict'
@@ -202,6 +203,8 @@ try {
 
   let current = 9,
     user = 'ur12345678'
+  let listMode = 'ok',
+    listReads = 0
   let reads = 0,
     rejectRatings = false,
     extraRatings = false
@@ -241,8 +244,13 @@ try {
     }
     if (r.request().method() === 'OPTIONS') return r.fulfill({ headers, status: 204 })
     const data = r.request().postDataJSON()
-    assert.equal(data.variables.user, user)
     assert.doesNotMatch(data.query, /mutation/)
+    if (!data.query.includes('userRatings')) {
+      listReads++
+      assert.ok(!('user' in data.variables))
+      return r.fulfill({ headers, json: { data: listResponse(user, data.query, data.variables, listMode) } })
+    }
+    assert.equal(data.variables.user, user)
     reads++
     if (rejectRatings) return r.fulfill({ headers, status: 401 })
     const edges = [
@@ -291,6 +299,77 @@ try {
   await page.waitForLoadState('networkidle', { timeout: 14000 }).catch(() => {})
   await shot('personal')
   if (checkCatalog) {
+    assert.equal(listReads, 0)
+    const listPick = page.locator('.grid [data-act="details:tt5000001"]')
+    await click('filter')
+    await page.selectOption('[name=watchlist]', 'include')
+    await click('loadLists')
+    await page.waitForSelector('[name=listId]')
+    assert.equal(listReads, 2)
+    assert.equal(await page.locator('[name=watchlist]').inputValue(), 'include')
+    await page.selectOption('[name=listId]', 'ls2')
+    await page.selectOption('[name=custom]', 'exclude')
+    await click('apply')
+    await listPick.waitFor()
+    assert.equal(await page.locator('.hero,.grid .card').count(), 1)
+    assert.equal(listReads, 7)
+    await click('random')
+    await page.waitForSelector('dialog a[href="https://www.imdb.com/title/tt5000001/"]')
+    listMode = 'renamed'
+    const [external] = await Promise.all([
+      ctx.waitForEvent('page'),
+      page.locator('dialog a[href^="https://www.imdb.com/title/"]').click(),
+    ])
+    await external.bringToFront()
+    await external.waitForLoadState()
+    await external.close()
+    await page.bringToFront()
+    await page.locator('.active-filter').filter({ hasText: 'Renamed <test>' }).waitFor()
+    if (await page.locator('dialog[open]').count()) await click('close')
+    await listPick.waitFor()
+    assert.ok((await page.locator('.active-filter').innerText()).includes('Renamed <test>'))
+    assert.equal(await page.locator('.active-filter test').count(), 0)
+    listMode = 'partial'
+    await page.reload()
+    await page.waitForSelector('[data-act=retryLists]')
+    assert.equal(await page.locator('.grid .card,.hero').count(), 0)
+    assert.ok(await page.locator('.signal.green').count())
+    listMode = 'deleted'
+    await click('retryLists')
+    await page.waitForSelector('[data-act=retryLists]')
+    assert.equal(await page.locator('.grid .card,.hero').count(), 0)
+    user = 'ur87654321'
+    const previous = listReads
+    await page.reload()
+    await page.waitForSelector('.signal.green')
+    await page.waitForSelector('.hero')
+    assert.equal(listReads, previous)
+    assert.equal(await listPick.count(), 0)
+    await click('filter')
+    assert.equal(await page.locator('[name=watchlist]').inputValue(), 'any')
+    assert.equal(await page.locator('[name=listId]').count(), 0)
+    await click('close')
+    user = 'ur12345678'
+    listMode = 'ok'
+    await page.reload()
+    await listPick.waitFor()
+    await click('reset')
+    listMode = 'empty'
+    const start = listReads
+    await click('filter')
+    await page.selectOption('[name=watchlist]', 'include')
+    await click('apply')
+    await page.getByText('Change your filters or add movies and series to your IMDb lists.').waitFor()
+    assert.equal(await page.locator('.hero,.grid .card').count(), 0)
+    assert.equal(listReads, start + 1)
+    await click('filter')
+    await page.selectOption('[name=watchlist]', 'exclude')
+    await click('apply')
+    await page.waitForSelector('.hero')
+    assert.equal(listReads, start + 2)
+    await click('reset')
+    listMode = 'ok'
+    console.log('Verified list ownership, pagination, combined filters, failures and account isolation')
     extraRatings = true
     await page.reload()
     await page.waitForSelector('.signal.green')
@@ -393,6 +472,9 @@ try {
     await page.waitForSelector('.hero-reason')
     await click('filter')
     const rating = page.getByLabel('Deine IMDb-Bewertung')
+    await page.getByRole('button', { name: 'Listen laden' }).press('Enter')
+    await page.getByLabel('Eigene IMDb-Liste').waitFor()
+    assert.equal(await page.getByLabel('IMDb-Watchlist').inputValue(), 'any')
     await rating.focus()
     await rating.press('ArrowDown')
     assert.equal(await rating.inputValue(), 'rated')

@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { bidi } from './bidi.mjs'
+import { listResponse } from './list-fixture.mjs'
 
 const extension = fileURLToPath(new URL('../dist/firefox/', import.meta.url))
 const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'))
@@ -77,6 +78,13 @@ async function exercise(expectedId, account, reusedTab) {
     await click('random')
     await visible('dialog .details [data-act^="note:"]')
     await click('close')
+    await click('reset')
+    await click('filter')
+    const watch = await visible('#filters [name=watchlist]')
+    watch.value = 'include'
+    await click('apply')
+    await visible('.grid [data-act="details:tt5000001"]', 20000)
+    if (document.querySelectorAll('.grid .card').length !== 2) throw Error('Incomplete Watchlist')
     await click('reset')
     await click('nav:rated')
     const rated = await visible('[data-act="details:tt0816692"]')
@@ -228,7 +236,11 @@ async function intercept({ request, isBlocked, navigation }) {
           userRating: { value, date: '2025-01-02' },
         },
       }))
-      body = JSON.stringify({ data: { userRatings: { total: edges.length, edges } } })
+      const data =
+        reads === 3 || reads === 4
+          ? listResponse('ur12345678', 'OrbitWatchlist', { after: reads === 4 ? 'more' : null })
+          : { userRatings: { total: edges.length, edges } }
+      body = JSON.stringify({ data })
     }
   }
   const bytes = (value) => ({ type: 'string', value })
@@ -296,7 +308,7 @@ async function run() {
   if (result.type === 'exception') throw Error(result.exceptionDetails.text)
   if (account) {
     assert.equal(result.result.value, 'ok')
-    assert.equal(reads, 2)
+    assert.equal(reads, 4)
     const target = { context: tab.context }
     const existing = await command('script.evaluate', {
       target,
@@ -330,7 +342,7 @@ async function run() {
     if (check.type === 'exception') throw Error(check.exceptionDetails.text)
     assert.equal(check.result.value, 'reused')
     assert.equal(sessionChecks, 1)
-    assert.equal(reads, 3)
+    assert.equal(reads, 5)
     console.log('Firefox · Rejected request, delayed redirect, ratings, note and tab reuse verified')
     return
   }

@@ -25,9 +25,9 @@ The public index excludes known IDs from its bounded shortlist. The application 
 
 The app validates versioned local preferences at startup, restores the interest only after checking the account and loads the saved genre and year with the initial catalog requests. A missing rating choice allows public browsing with a notice when the account check fails. Applying a personal restriction explicitly keeps it active through an outage. A verified empty profile is a separate state.
 
-The [source decision](discovery-sources.md) records the remaining access constraints. No list reader, service directory or live offer lookup ships with the extension. The isolated browser test bundles synthetic sources in a temporary copy. Only a verified owner can restore a personal interest or list choice. A complete list snapshot adds eligible movies and series to the pool before scoring. An inaccessible or incomplete list blocks both inclusion and exclusion.
+The [source decision](discovery-sources.md) records the remaining access constraints. Only a verified owner can restore a personal interest or list choice. `imdb-lists.js` uses a fresh inactive tab for each directory read or selection check. It verifies the account before and after each page. The directory uses the signed-in viewer as its scope. The Watchlist and the selected list each have their own cursors and revision checks. Only complete results reach `membership.js`. An include filter adds movies and series to the pool before scoring, including titles outside the public sample. A failure blocks matches for either mode. Changing accounts, returning from IMDb or resetting invalidates outstanding reads.
 
-Selected services and switch state are independent. Matching requires one current subscription offer for the same provider, title, type and country. A region change keeps missing selections visible. Unknown offers never qualify.
+No streaming service directory or live offer lookup ships with the extension. An isolated browser test supplies synthetic offers to a temporary copy. Selected services and switch state are independent. Matching requires one current subscription offer for the same provider, title, type and country. A region change keeps missing selections visible. Unknown offers never qualify.
 
 ## Catalog and map
 

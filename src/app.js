@@ -80,6 +80,8 @@ let account = 'loading',
   services = restoreServices(),
   lists = restoreLists(),
   directory = null,
+  listJob = 0,
+  listStatus = '',
   membership = listFilter(null, '', lists),
   slide = 0,
   limit = 24,
@@ -109,6 +111,7 @@ let view = '',
 let firstLoad = true,
   refreshQueued = false
 const entryCount = () => Object.keys(entries).length
+const fromList = (id) => membership?.extras.has(id) && !catalog.has(id) && !entries[id] && !searched.has(id)
 const item = (id) =>
   catalog.get(id) || lookup.get(id) || indexPicks.get(id) || graphItems.get(id) || membership?.extras.get(id)
 // Live provider results and the account query can arrive in either order.
@@ -132,6 +135,7 @@ function storeTitle(title) {
 const titles = () =>
   unique([
     ...(page === 'home' && membership ? membership.extras.values() : []),
+    ...(page === 'graph' && fromList(selected) ? [item(selected)] : []),
     ...indexPicks.values(),
     ...Object.keys(entries).map(item).filter(Boolean),
     ...[...searched].map(item).filter(Boolean),
@@ -251,6 +255,8 @@ async function discover(includeLive = true) {
 }
 function clearPersonal() {
   generation++
+  listJob++
+  listStatus = ''
   if (accountID && ['note', 'details', 'search', 'filter'].includes(view)) close()
   rawCount = 0
   ratedQuery = ''
@@ -273,10 +279,49 @@ function clearPersonal() {
   graphGroup = ''
   selected = ''
 }
+const usesLists = () => lists.watchlist !== 'any' || lists.custom !== 'any'
+const listOnly = () => lists.watchlist === 'include' || lists.custom === 'include'
+function accountChanged(error) {
+  if (error !== 'account' && error !== 'session') return false
+  account = error
+  clearPersonal()
+  render()
+  return true
+}
+async function refreshLists(manual = false) {
+  const job = ++listJob
+  if (!usesLists()) {
+    membership = listFilter(null, accountID, lists)
+    listStatus = ''
+    return
+  }
+  membership = null
+  if (!manual && ['blocked', 'authorization', 'limit'].includes(listStatus)) return
+  const owner = accountID
+  const active = () => job === listJob && accountID === owner
+  listStatus = 'loading'
+  if (page === 'home') render()
+  const result = await listSource(api, owner, lists, active)
+  if (!active() || accountChanged(result.error)) return
+  if (result.lists) directory = { owner, lists: result.lists }
+  else if (lists.custom !== 'any') directory = null
+  membership = listFilter(result, owner, lists)
+  listStatus = membership ? '' : result.error || 'unavailable'
+  if (page === 'home' || page === 'graph') render()
+  if (view === 'details' && !item(dialog.dataset.id)) close()
+}
 async function refreshAccount() {
   if (pending || view === 'note') return
   pending = true
   checkedAt = Date.now()
+  listJob++
+  directory = null
+  if (view === 'filter') close()
+  if (usesLists()) {
+    membership = null
+    if (!['blocked', 'authorization', 'limit'].includes(listStatus)) listStatus = 'loading'
+    if (page === 'home') render()
+  }
   try {
     const result = await loadAccount(api, updateProgress)
     if (result.error) {
@@ -316,8 +361,7 @@ async function refreshAccount() {
       lists = restoreLists(saved[key])
       interest = typeof saved[key]?.interest === 'string' ? saved[key].interest : ''
     }
-    directory = listSource(accountID)
-    membership = listFilter(directory, accountID, lists)
+    refreshLists()
     if (!firstLoad && changed) toast(tr('Your IMDb ratings are up to date.'))
     if (changed) {
       slide = 0
@@ -383,8 +427,17 @@ api.tabs.getCurrent().then((tab) => {
 function noPicks(blocked, unknownOffers, reset) {
   const message = (title, hint) =>
     empty('SlidersHorizontal', title, hint, reset ? tr('Clear filters') : '', 'reset')
-  if (!membership)
-    return message(tr('List unavailable'), tr('Choose an accessible list or clear the list filter.'))
+  if (!membership) {
+    if (listStatus === 'loading')
+      return message(tr('Checking IMDb lists…'), tr('Waiting for all pages before showing titles.'))
+    return empty(
+      'SlidersHorizontal',
+      tr('List unavailable'),
+      listMessage(listStatus),
+      tr('Try again'),
+      'retryLists',
+    )
+  }
   if (blocked)
     return message(
       tr('Your ratings are unavailable'),
@@ -394,6 +447,8 @@ function noPicks(blocked, unknownOffers, reset) {
     return message(tr('No verified matches'), tr('Choose a service in Filters.'))
   if (unknownOffers)
     return message(tr('No verified matches'), tr('Check your region or turn off the subscription filter.'))
+  if (listOnly())
+    return message(tr('No matches'), tr('Change your filters or add movies and series to your IMDb lists.'))
   return message(
     tr('No matches'),
     filters.rating === 'rated'
@@ -456,7 +511,9 @@ function render() {
   const ratedOnly = filters.rating === 'rated'
   const canReset = active || interest || blocked || services.providers.length || services.enabled
   const canLoad =
-    !blocked && (!services.enabled || (offers && services.providers.length)) && (!ratedOnly || grid.length > limit)
+    !blocked &&
+    (!services.enabled || (offers && services.providers.length)) &&
+    ((!ratedOnly && !listOnly()) || grid.length > limit)
   main.innerHTML =
     hero(slides, slide, personal, entries) +
     '<section class="wrap discovery ' +
@@ -493,7 +550,13 @@ function render() {
             interest && groups.find((g) => g.id === interest).label,
             missingRatings && blocked && !ratedOnly && tr('Unrated only'),
             lists.watchlist !== 'any' && watchlistLabels()[lists.watchlist],
-            lists.custom !== 'any' && customLabels()[lists.custom],
+            lists.custom !== 'any' &&
+              [
+                customLabels()[lists.custom],
+                ownedLists(directory, accountID).find((l) => l.id === lists.listId)?.name,
+              ]
+                .filter(Boolean)
+                .join(' · '),
             filters.rating === 'any' ? tr('Rated and unrated') : ratedOnly && tr('Rated only'),
             translate(filters.genre),
             filters.year,
@@ -888,7 +951,7 @@ function focusTitle(id, back = false) {
   if (page === 'graph' && !matchesYear(t.year, graphYears))
     return toast(tr('This title is outside the selected years.'))
   if (page !== 'graph' || !activeNodes.some((n) => n.id === id)) {
-    if (!catalog.has(id) && !entries[id]) {
+    if (!catalog.has(id) && !entries[id] && !fromList(id)) {
       lookup.set(id, { ...t, cluster: undefined })
       searched.add(id)
     }
@@ -992,9 +1055,13 @@ async function showDetails(id, expand = true) {
   draw(t)
   if (expand && !t.description) {
     const token = dialogToken
+    const source = fromList(id) ? membership : null
     try {
       const data = await fetchTitle(id, t.type)
-      storeTitle(data)
+      if (source) {
+        if (source !== membership) return
+        source.extras.set(id, data)
+      } else storeTitle(data)
       if (dialogToken === token) draw(data)
     } catch {
       /* The rating and IMDb links work without additional metadata. */
@@ -1117,26 +1184,35 @@ function searchResults() {
 }
 const watchlistLabels = () => ({ any: tr('Any'), include: tr('On Watchlist'), exclude: tr('Not on Watchlist') })
 const customLabels = () => ({ any: tr('Any'), include: tr('On this list'), exclude: tr('Not on this list') })
-function showFilters() {
-  const picker = (id, label, pairs, values = filters) =>
-    '<label class="setting-row">' +
-    label +
-    '<select name="' +
-    id +
-    '">' +
-    pairs
-      .map(
-        ([key, text]) =>
-          '<option value="' +
-          esc(key) +
-          '" ' +
-          (values[id] === key ? 'selected' : '') +
-          '>' +
-          esc(text) +
-          '</option>',
-      )
-      .join('') +
-    '</select></label>'
+function listMessage(error) {
+  if (error === 'partial') return tr('IMDb returned incomplete list data. No titles were assumed to be missing.')
+  if (error === 'blocked' || error === 'authorization')
+    return tr('IMDb denied list access. Check your sign-in on IMDb before trying again.')
+  if (error === 'limit') return tr('IMDb is limiting list requests. Try again later.')
+  if (error === 'unavailable') return tr('Choose an accessible list or clear the list filter.')
+  return tr('Could not verify your IMDb lists. Try again later.')
+}
+
+const picker = (id, label, pairs, values = filters) =>
+  '<label class="setting-row">' +
+  label +
+  '<select name="' +
+  id +
+  '">' +
+  pairs
+    .map(
+      ([key, text]) =>
+        '<option value="' +
+        esc(key) +
+        '" ' +
+        (values[id] === key ? 'selected' : '') +
+        '>' +
+        esc(text) +
+        '</option>',
+    )
+    .join('') +
+  '</select></label>'
+function customControls(error) {
   const owned = ownedLists(directory, accountID)
   const options = owned.map((list, i) => [
     list.id,
@@ -1146,12 +1222,54 @@ function showFilters() {
   ])
   if (lists.listId && !owned.some((list) => list.id === lists.listId))
     options.push([lists.listId, tr('List unavailable')])
+  const load = directory
+    ? ''
+    : '<div class="setting-row"><span>' +
+      tr('Custom IMDb list') +
+      '</span><button type="button" class="btn outline" data-act="loadLists">' +
+      tr('Load my lists') +
+      '</button></div>'
+  const hint = error ? listMessage(error) : directory && !owned.length ? tr('No custom title lists found.') : ''
+  return (
+    load +
+    (hint ? '<p class="hint" role="status">' + esc(hint) + '</p>' : '') +
+    (options.length
+      ? picker('listId', tr('Custom IMDb list'), [['', tr('Choose a list')], ...options], lists) +
+        picker('custom', tr('List membership'), Object.entries(customLabels()), lists)
+      : '')
+  )
+}
+async function loadDirectory() {
+  const owner = accountID
+  const token = dialogToken
+  const active = () => token === dialogToken && view === 'filter' && owner === accountID
+  if (!owner || !active()) return
+  const panel = $('#custom-lists')
+  const button = panel.querySelector('button')
+  button.disabled = true
+  button.textContent = tr('Loading …')
+  const result = await listSource(api, owner, null, active)
+  if (!active() || accountChanged(result.error)) return
+  directory = result.error ? null : { owner, lists: result.lists }
+  panel.innerHTML = customControls(result.error)
+  panel.querySelector('select,button')?.focus()
+}
+function showFilters() {
   modal(
     'filter',
     '<div class="body"><h2 id="modal-heading">' +
       tr('Filter recommendations') +
       '</h2><form id="filters">' +
       picker('rating', tr('Your IMDb rating'), Object.entries(ratingLabels())) +
+      (account === 'ok'
+        ? picker('watchlist', tr('IMDb Watchlist'), Object.entries(watchlistLabels()), lists) +
+          '<div id="custom-lists">' +
+          customControls() +
+          '</div>' +
+          '<p class="hint">' +
+          tr('Watch Orbit reads selected lists from your signed-in IMDb account when you apply filters.') +
+          '</p>'
+        : '<p class="hint">' + tr('Connect to IMDb to filter by your Watchlist or your own lists.') + '</p>') +
       picker('genre', 'Genre', [
         ['', tr('All genres')],
         ...genres.map((g) => [g, translate(g)]).sort((a, b) => a[1].localeCompare(b[1], locale)),
@@ -1172,13 +1290,6 @@ function showFilters() {
         ...scores.map((n) => [n, tr('At least {n} / 10', { n })]),
       ]) +
       servicePicker(region, services, offers) +
-      (directory || !membership
-        ? picker('watchlist', tr('IMDb Watchlist'), Object.entries(watchlistLabels()), lists) +
-          picker('listId', tr('Custom IMDb list'), [['', tr('Choose a list')], ...options], lists) +
-          picker('custom', tr('List membership'), Object.entries(customLabels()), lists)
-        : '<p class="hint">' +
-          tr('IMDb Watchlist and custom lists are unavailable. Check streaming options in title details.') +
-          '</p>') +
       '</form><div class="dialog-actions"><button class="text-btn" data-act="reset">' +
       tr('Reset') +
       '</button><button class="btn primary" data-act="apply">' +
@@ -1190,6 +1301,8 @@ let loadNumber = 0
 async function expand(reset = false) {
   if (
     filters.rating === 'rated' ||
+    listOnly() ||
+    !membership ||
     (!reset && ranked.filter(available).length > limit + Number(slides.length > 0))
   ) {
     if (!reset) limit += 24
@@ -1236,6 +1349,8 @@ function saveFilters(personal = false) {
   api.storage.local.set(saved).catch(() => toast(tr('Could not save your filters.')))
 }
 function resetFilter() {
+  listJob++
+  listStatus = ''
   filters = { ...filterDefaults }
   ratingSelected = false
   needsAccount = false
@@ -1263,7 +1378,7 @@ async function act(action) {
       if (key === 'graph' && !selected && slides[slide]) return focusTitle(slides[slide].item.id)
       return navigate(key)
     case 'details':
-      if (view === 'search') searched.add(key)
+      if (view === 'search' && !fromList(key)) searched.add(key)
       return showDetails(key)
     case 'mode':
       return setScope(key)
@@ -1328,16 +1443,26 @@ async function act(action) {
       return
     case 'filter':
       return showFilters()
+    case 'loadLists':
+      return loadDirectory()
+    case 'retryLists':
+      return refreshLists(true)
     case 'reset':
       return resetFilter()
     case 'apply': {
       const form = new FormData($('#filters'))
+      if (accountID && form.has('watchlist')) {
+        const values = restoreLists(Object.fromEntries(form))
+        if (values.custom !== 'any' && !values.listId) {
+          const field = $('#filters [name=listId]')
+          field.required = true
+          field.reportValidity()
+          return
+        }
+        lists = values
+      }
       ratingSelected = true
       services = restoreServices({ enabled: services.enabled, providers: form.getAll('provider') })
-      if (accountID && form.has('watchlist')) {
-        lists = restoreLists(Object.fromEntries(form))
-        membership = listFilter(directory, accountID, lists)
-      }
       filters = {
         format: filters.format,
         rating: form.get('rating'),
@@ -1350,7 +1475,11 @@ async function act(action) {
       slide = 0
       limit = 24
       close()
-      return expand(true)
+      loadNumber = 0
+      const applied = filters
+      await refreshLists(true)
+      if (membership && filters === applied) return expand(true)
+      return
     }
     case 'interest':
       interest = key

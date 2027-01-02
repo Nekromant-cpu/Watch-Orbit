@@ -2,13 +2,15 @@
 
 ## Decision for #9
 
-Enable personal rating filters using the existing complete ratings response. Keep Watchlist, custom lists and automatic subscription matching unavailable until there is documented access for this extension. Title details still let the viewer open a regional JustWatch search. Neither a search link nor a provider name proves access to a title.
+Enable personal rating filters using the existing complete ratings response. Watchlist and custom list filters use the same unofficial, signed-in, read-only approach. Automatic subscription matching still lacks a licensed feed. Title details let the viewer open a regional JustWatch search. Neither a search link nor a provider name proves access to a title.
 
 ### IMDb lists (#17, #18)
 
 [IMDb's guidance](https://help.imdb.com/article/imdb/general-information/can-i-use-imdb-data-in-my-software/G5JTRESSHJBBHTGX) restricts extraction from the site. Its [public datasets](https://data.imdb.com/non-commercial-datasets/) contain no viewer collections. The [licensed API overview](https://data.imdb.com/documentation/api-documentation/) describes entertainment metadata. I found no documented delegated access for Watchlist membership or enumeration and reading of an account's private lists. The [list tools](https://help.imdb.com/article/imdb/track-movies-tv/lists-faq/GNQMN47VZSE7KW38) include privacy settings and manual exports. A file import would miss the automatic refresh requested here.
 
-Do not extend the unofficial ratings reader to those operations. Revisit with permission and a supported account-bound API. Require ownership, a complete page sequence and a fresh account check after returning from IMDb. A partial response, challenge, deleted list or account mismatch means unknown, even when excluding members. Keep list contents in memory and separate from any offer request.
+The [list reader](../src/imdb-lists.js) is separate from the ratings reader. It uses the website's GraphQL fields for the signed-in viewer. A [public client schema](https://github.com/MiM-MiM/MyMovieGraphQLPy/blob/master/MyMovieGraphQL/data/INTROSPECTION.json) describes these fields. This is an unofficial integration that may change. A successful account check establishes identity only. The project has no documented grant from IMDb for automated collection. Review the [Conditions of Use](https://www.imdb.com/conditions) and obtain any required permission before use.
+
+Request the viewer's own title list directory on demand with `lists`. Supplying another profile would select a public directory. Use `predefinedList` for the viewer's Watchlist and `list` only for an ID verified in that viewer's directory. Private lists remain private. A missing Watchlist, a deleted list, a challenge, an account mismatch or incomplete pages mean unknown, even for exclusion. A complete response with zero items is a confirmed empty list. No request creates a missing list. The [browser checks](../tests/browser.mjs) use synthetic sessions and intercepted responses only.
 
 ### Regional offers (#19)
 
