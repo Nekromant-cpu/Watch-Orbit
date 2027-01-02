@@ -8,9 +8,9 @@ Never include cookies, credentials, account IDs, profile URLs, private screensho
 
 ## Permissions
 
-- `scripting` runs the ratings reader on an IMDb ratings page. Watch Orbit can use an existing inactive ratings tab in the current window. It checks the signed-in session again through the same-origin ratings shortcut before reading ratings. A mismatch stops the read. The extension never navigates or closes a borrowed tab.
+- `scripting` runs the personal readers on an IMDb ratings page. Watch Orbit can use an existing inactive ratings tab in the current window for ratings. It checks the signed-in session again through the same-origin ratings shortcut before reading ratings. A mismatch stops the read. The extension never navigates or closes a borrowed tab.
 - `storage` stores notes, preferences, a catalog opt-in flag and a tab reference.
-- Access to `www.imdb.com` is used for the unofficial ratings connection. The extension has no cookie permission, password field or rating mutation.
+- Access to `www.imdb.com` is used for the unofficial ratings and list connection. The extension has no cookie permission, password field or write operations on IMDb.
 - Optional access to `datasets.imdbws.com` downloads public title files and checks their version. The extension bundles its executable code and never evaluates downloaded scripts.
 
 ## Data flow
@@ -23,7 +23,9 @@ Notes are keyed by IMDb account and title in browser sync storage. The interface
 
 Discover filter choices stay in extension-local storage in this browser profile. Type, personal rating mode, genre, year, runtime and catalog threshold apply across accounts. A selected interest is scoped to the verified account and identified by a seed title ID, which can reveal a viewing preference. Reset clears shared choices and the active account's selection.
 
-[List and offer access](docs/discovery-sources.md) remains unavailable. In the isolated test integration, provider IDs and switch state are shared within the browser profile. The verified account scopes list IDs and modes. No rating values, recommendation results, list names, list contents or streaming offers are saved with the filters.
+**Load my lists** requests the signed-in viewer's title list directory in a fresh background tab. Applying or restoring a list filter reads only the selected collections. This includes private lists returned by IMDb to their owner. Every page must match the verified session and owner. A missing, inaccessible or incomplete list blocks both inclusion and exclusion. List IDs and modes are scoped to the verified account in local storage. List names, contents, rating values and recommendation results stay out of filter storage. No list membership is sent to streaming services. As with other cards, displaying posters and opening details can disclose individual title IDs to metadata and image services.
+
+Automatic [offer access](docs/discovery-sources.md) remains unavailable. In the isolated test integration, provider IDs and switch state are shared within the browser profile.
 
 The public IMDb index stays in this browser's IndexedDB. It contains no personal ratings or notes. Live catalog providers receive search text, title IDs, genre, language and year queries. Image providers can infer which posters are displayed. No personal star values or note text are sent to those providers.
 

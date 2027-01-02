@@ -578,6 +578,12 @@ export function settings(region, status, count, progress, total, indexOptions = 
     '</h3><p>' +
     esc(
       tr(
+        'List filters use your signed-in IMDb session. Watch Orbit keeps list contents in memory and saves the selected list ID and filter choices locally for your account.',
+      ),
+    ) +
+    '</p><p>' +
+    esc(
+      tr(
         'When you open Watch Orbit or rate a title, the extension reads your ratings in a temporary IMDb tab. This unofficial connection may change. Watch Orbit keeps your ratings in memory only for this session.',
       ),
     ) +

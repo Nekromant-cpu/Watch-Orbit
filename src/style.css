@@ -820,6 +820,18 @@ select {
   margin-top: 12px;
   padding-top: 12px;
 }
+#filters + .dialog-actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+  margin-bottom: -12px;
+}
+.active-filter .chip {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
 .services,
 .service-bar {
   display: flex;
@@ -889,14 +901,6 @@ select {
   #filters select {
     max-width: 100%;
     width: 100%;
-  }
-  #filters + .dialog-actions {
-    position: sticky;
-    bottom: 0;
-    background: var(--panel);
-    border-top: 1px solid var(--line);
-    padding: 12px 0;
-    margin-bottom: -12px;
   }
 }
 

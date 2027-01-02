@@ -54,8 +54,23 @@ export default {
   'List unavailable': 'Liste nicht verfügbar',
   'Choose an accessible list or clear the list filter.':
     'Wähle eine zugängliche Liste oder entferne den Listenfilter.',
-  'IMDb Watchlist and custom lists are unavailable. Check streaming options in title details.':
-    'IMDb-Watchlist und eigene Listen sind nicht verfügbar. Streamingangebote findest du in den Titeldetails.',
+  'Load my lists': 'Listen laden',
+  'No custom title lists found.': 'Keine eigenen Titellisten gefunden.',
+  'Change your filters or add movies and series to your IMDb lists.':
+    'Ändere deine Filter oder füge deinen IMDb-Listen Filme und Serien hinzu.',
+  'Watch Orbit reads selected lists from your signed-in IMDb account when you apply filters.':
+    'Beim Anwenden der Filter liest Watch Orbit die ausgewählten Listen aus deinem angemeldeten IMDb-Konto.',
+  'Connect to IMDb to filter by your Watchlist or your own lists.':
+    'Verbinde dich mit IMDb, um nach deiner Watchlist oder eigenen Listen zu filtern.',
+  'Checking IMDb lists…': 'IMDb-Listen werden geprüft …',
+  'Waiting for all pages before showing titles.': 'Die Titel erscheinen, sobald alle Seiten geladen sind.',
+  'IMDb returned incomplete list data. No titles were assumed to be missing.':
+    'IMDb hat nur einen Teil der Liste geliefert. Die Treffer bleiben bis zur vollständigen Prüfung ausgeblendet.',
+  'IMDb denied list access. Check your sign-in on IMDb before trying again.':
+    'IMDb hat den Listenzugriff abgelehnt. Prüfe vor dem nächsten Versuch deine Anmeldung bei IMDb.',
+  'IMDb is limiting list requests. Try again later.': 'IMDb begrenzt Listenabfragen. Versuche es später erneut.',
+  'Could not verify your IMDb lists. Try again later.':
+    'Deine IMDb-Listen konnten nicht geprüft werden. Versuche es später erneut.',
   '{n}+ stars': 'Ab {n} Sternen',
   'Up to {n} min': 'Bis {n} Min.',
   'Clear filters': 'Filter zurücksetzen',

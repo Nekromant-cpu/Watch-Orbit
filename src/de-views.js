@@ -105,6 +105,8 @@ export default {
   Austria: 'Österreich',
   Switzerland: 'Schweiz',
   'How Watch Orbit uses your data': 'Wie Watch Orbit deine Daten nutzt',
+  'List filters use your signed-in IMDb session. Watch Orbit keeps list contents in memory and saves the selected list ID and filter choices locally for your account.':
+    'Die Listenfilter verwenden deine IMDb-Anmeldung. Die Inhalte bleiben im Arbeitsspeicher. Watch Orbit speichert die ausgewählte Listen-ID und die Filter lokal für dein Konto.',
   'When you open Watch Orbit or rate a title, the extension reads your ratings in a temporary IMDb tab. This unofficial connection may change. Watch Orbit keeps your ratings in memory only for this session.':
     'Beim Öffnen und nach dem Bewerten ruft Watch Orbit deine Sterne über einen temporären IMDb-Tab ab. Die inoffizielle Schnittstelle kann sich ändern. Die Bewertungen bleiben nur für diese Sitzung im Arbeitsspeicher.',
   'Watch Orbit saves notes separately for each IMDb account. Browser sync can copy them to other devices using the same browser.':

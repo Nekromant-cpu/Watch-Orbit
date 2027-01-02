@@ -8,7 +8,7 @@ export async function loadAccount() {
   return { user: 'ur12345678', total: 0, ratings: [] }
 }
 
-export function listSource(owner) {
+export async function listSource(api, owner) {
   const outside = {
     id: 'tt5000000',
     title: 'Outside',

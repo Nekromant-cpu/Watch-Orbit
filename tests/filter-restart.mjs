@@ -58,6 +58,7 @@ export async function checkRestart(launch, path, root) {
       await page.setViewportSize({ width: 360, height: 640 })
       await click('filter')
       await page.selectOption('[name=watchlist]', 'include')
+      await click('loadLists')
       await page.selectOption('[name=listId]', 'ls2')
       await page.selectOption('[name=custom]', 'exclude')
       await click('apply')
