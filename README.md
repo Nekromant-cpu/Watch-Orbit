@@ -56,6 +56,14 @@ Select the info icon beside the heading in **Discover** or **Universe** for a sh
 - **Search** accepts titles, IMDb URLs and title identifiers such as `tt0816692`. Press `/` to open it. Details include IMDb and JustWatch links. Availability, descriptions and images depend on the providers.
 - **Universe** shows rated titles and recommendation candidates. Related titles share clusters and links. Larger nodes indicate stronger recommendations or higher ratings. Click a title to select it and click it again to open details.
 
+### Explore by release year
+
+In **Universe**, drag either end of **Release years** or type the years. Both endpoints count. Set them to the same year to explore one year. Movies use their release year and series use their premiere year. **Include unknown years** starts checked. Clear it to limit the results to dated titles.
+
+The map dims titles outside the range and their connections. Choose **Hide** to remove them from view. If the selected title falls outside the range, the map selects a match without moving the camera. An empty range clears the selection. **Reset years** restores the original view and selection for the current group.
+
+The range stays visible when collapsed and follows you across formats and groups. It is independent of Discover filters. In **Full catalog**, the match count covers the whole group. Large groups show a sample of matching titles on the map.
+
 ### Explore the full catalog
 
 Choose **Universe → Full catalog → Download catalog**. Grant access to `datasets.imdbws.com` for this optional download. Watch Orbit builds an index of the movies, short films, TV movies, specials, videos, series and miniseries in the public IMDb title dataset. It excludes individual episodes and games. Dataset coverage and metadata can vary.

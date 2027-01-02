@@ -26,3 +26,13 @@ The separation of interests and the retrieval and ranking stages draw on [MIND](
 For browsing, each title belongs to one primary genre, even though its full set of genres contributes to matching. The hierarchy uses decade, year and ranges of up to 1,200 titles, including undated entries. High-level views favor known and widely rated representatives. Leaf views contain every title in their range. The graph projects 3D coordinates onto a canvas and places a smaller set of accessible labels and posters above it. For dense clusters the links approximate a neighborhood using a bounded set of candidates.
 
 `catalog.js` supplies live title search, localized details and images. English and German share stable feature keys. Only display labels and language-specific provider requests change when switching languages.
+
+### Universe year range
+
+Both views use the same inclusive [year predicate](../src/year-range.js). The range lives in the tab, separately from Discover filters. Bounds come from the full personal pool or public index before format and group selection. Missing years have a separate switch. The controls coalesce input once per animation frame. Filtering neither requests the catalog nor reads the account.
+
+Opening a [catalog section](../src/index-core.js) builds counts and the 36 highest-priority rows per child and year in worker memory. Only the current overview is cached. Any row outside its year's top 36 already has 36 better rows in every interval containing that year. Merging the matching lists therefore gives the exact top 36 for each child, breaking ties by original row order. The worker returns counts and any representatives missing from the original sample. The UI keeps one lookup in flight and ignores superseded ranges, sections and views. Leaf sections and personal graphs filter locally.
+
+The [graph](../src/graph.js) keeps the original coordinates and projection scale. Additional representatives use deterministic offsets within their group based on the public title number. Only matches participate in selection, keyboard navigation and related titles. Dimming retains excluded stars and links for context. Reset restores the camera and selection saved when filtering began in the current group.
+
+Run `node tests/year-benchmark.mjs` to time a synthetic index of one million films, 12 genres and 125 years plus undated titles. On Windows with Node.js 22.16.0, the first overview took 255 ms. Across 200 ten-year queries the median was 0.85 ms and the 95th percentile was 2.30 ms. These timings cover the index operations only. Browser messaging and rendering add time.

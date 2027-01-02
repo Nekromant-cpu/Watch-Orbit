@@ -1,3 +1,199 @@
+.year-range {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #10161e;
+  padding: 10px 16px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.year-bar,
+.year-toggle,
+#year-options,
+.year-scale,
+.year-unknown {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.year-bar,
+#year-options {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.year-toggle {
+  min-height: 32px;
+  gap: 8px;
+  font-weight: 650;
+  flex-wrap: wrap;
+}
+.year-toggle strong {
+  color: var(--accent);
+  font-weight: 550;
+}
+.year-toggle[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.year-bar .year-reset {
+  min-height: 32px;
+  font-size: 13px;
+}
+#year-options {
+  padding: 6px 0 5px;
+  gap: 14px 22px;
+}
+.year-scale {
+  flex: 1 1 400px;
+  min-width: 0;
+  gap: 18px;
+}
+.year-scale label {
+  display: grid;
+  grid-template-columns: auto 82px;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.year-scale input[type='number'] {
+  padding: 9px;
+  color: white;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.year-range input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.year-unknown {
+  gap: 8px;
+  cursor: pointer;
+}
+.year-unknown input {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  accent-color: var(--accent);
+}
+.year-track {
+  flex: 1;
+  height: 40px;
+  position: relative;
+  cursor: pointer;
+  touch-action: none;
+}
+.year-track div {
+  position: absolute;
+  inset: 18px 9px;
+  border-radius: 4px;
+  pointer-events: none;
+  background: linear-gradient(
+    to right,
+    #37414f var(--start),
+    var(--accent) var(--start) calc(100% - var(--end)),
+    #37414f calc(100% - var(--end))
+  );
+}
+.year-track input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  appearance: none;
+  pointer-events: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.year-track input:focus {
+  z-index: 1;
+}
+.year-track input::-moz-range-track {
+  background: transparent;
+}
+.year-track input::-moz-range-thumb {
+  pointer-events: auto;
+  cursor: grab;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #123d36;
+}
+.year-track input::-webkit-slider-thumb {
+  appearance: none;
+  pointer-events: auto;
+  cursor: grab;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid #123d36;
+}
+.year-track input:focus-visible::-moz-range-thumb {
+  outline: 2px solid white;
+}
+.year-track input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid white;
+}
+/* Keep the canvas stable when the result count or selected title changes. */
+@media (min-width: 1031px) {
+  .graph-layout aside {
+    max-height: clamp(555px, 68vh, 880px);
+    overflow-y: auto;
+  }
+}
+@media (max-width: 1030px) {
+  .graph-tools .scope {
+    width: 100%;
+    margin-left: 0;
+  }
+}
+@media (max-width: 560px) {
+  .year-toggle {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    text-align: left;
+    gap: 4px 8px;
+  }
+  .year-toggle strong {
+    grid-column: 2;
+  }
+  .year-reset {
+    justify-content: center;
+    width: 32px;
+  }
+  .year-reset span {
+    display: none;
+  }
+}
+@media (max-width: 720px) {
+  .year-range {
+    padding: 9px 12px;
+  }
+  .year-bar,
+  #year-options {
+    gap: 6px 12px;
+  }
+  .year-scale {
+    flex-basis: 100%;
+    gap: 7px;
+  }
+  .year-scale label {
+    grid-template-columns: 67px;
+    gap: 3px;
+  }
+  .year-scale input[type='number'] {
+    padding: 8px 4px;
+    font-size: 16px;
+  }
+  .year-track {
+    align-self: end;
+  }
+}
+.cosmos-layer button:disabled {
+  opacity: 0.22;
+  pointer-events: none;
+}
 .space {
   touch-action: none;
   user-select: none;

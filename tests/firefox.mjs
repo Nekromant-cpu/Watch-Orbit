@@ -87,6 +87,34 @@ async function exercise(expectedId, account, reusedTab) {
       throw Error('Unexpected Universe help link')
     await click('close')
     await visible('.space canvas')
+    await visible('[data-total="86"]')
+    const first = await visible('input[type=range][data-year=from]')
+    const last = await visible('input[type=range][data-year=to]')
+    if (first.min !== '1990' || last.max !== '2020') throw Error('Wrong Universe year bounds')
+    const move = (input, year) => {
+      input.value = year
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    first.focus()
+    for (let year = 1990; year <= 2015; year++) move(first, year)
+    if (document.activeElement !== first) throw Error('Year slider lost focus')
+    move(last, 2015)
+    await visible('[data-total="2"]')
+    document.querySelector('.year-unknown input').click()
+    await visible('[data-total="0"]')
+    document.querySelector('[data-outside=hide]').click()
+    move(last, 2017)
+    await visible('[data-total="1"]')
+    const scene = await visible('.space')
+    scene.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' }))
+    if ((await visible('.graph aside h2')).textContent !== 'Dark') throw Error('Hidden title selected')
+    move(first, 1990)
+    move(last, 1990)
+    await visible('[data-total="80"]')
+    await click('graphType:movie')
+    await visible('[data-total="40"]')
+    document.querySelector('.year-reset').click()
+    await visible('[data-total="43"]')
     return 'ok'
   }
   const title = (await visible('.hero h1', 35000)).textContent.trim()
@@ -136,7 +164,19 @@ async function intercept({ request, isBlocked, navigation }) {
   const { hostname, pathname } = new URL(request.url)
   let body = '',
     headers = {}
-  if (hostname === 'www.imdb.com' && ['/list/ratings/', profilePath].includes(pathname)) {
+  if (hostname === 'tmdb.elfhosted.com' || hostname === 'v3-cinemeta.strem.io') {
+    const type = pathname.includes('/movie/') ? 'movie' : 'series'
+    const metas = Array.from({ length: 42 }, (_, i) => ({
+      id: 'tt' + ((type === 'movie' ? 1000000 : 2000000) + i),
+      name: 'Test ' + type + ' ' + i,
+      type,
+      year: i === 0 ? undefined : i === 1 ? 2020 : 1990,
+      genres: ['Action'],
+      imdbRating: 7,
+    }))
+    headers = { 'content-type': 'application/json', 'access-control-allow-origin': '*' }
+    body = JSON.stringify({ metas })
+  } else if (hostname === 'www.imdb.com' && ['/list/ratings/', profilePath].includes(pathname)) {
     if (reusing) {
       assert.equal(navigation, null, 'Existing ratings tab should avoid a new navigation')
       sessionChecks++
@@ -171,6 +211,7 @@ async function intercept({ request, isBlocked, navigation }) {
           title: {
             id,
             titleText: { text },
+            releaseYear: { year: text === 'Dark' ? 2017 : 2014 },
             titleType: { id: text === 'Dark' ? 'tvSeries' : 'movie', isSeries: text === 'Dark' },
           },
           userRating: { value, date: '2025-01-02' },
@@ -213,13 +254,11 @@ async function run() {
   })
   socket = new WebSocket(endpoint + '/session')
   await once(socket, 'open')
-  // Fail closed even if interception stops. Only public catalogue and image
-  // services may bypass the unreachable loopback proxy in the synthetic run.
+  // Fail closed even if interception stops. All synthetic traffic stays local.
   const proxy = {
     proxyType: 'manual',
     sslProxy: '127.0.0.1:1',
     httpProxy: '127.0.0.1:1',
-    noProxy: ['tmdb.elfhosted.com', 'v3-cinemeta.strem.io', 'images.metahub.space', 'image.tmdb.org'],
   }
   const { capabilities } = await command('session.new', {
     capabilities: { alwaysMatch: account ? { proxy } : {} },
@@ -234,7 +273,9 @@ async function run() {
     await command('session.subscribe', { events: ['network.beforeRequestSent'] })
     await command('network.addIntercept', {
       phases: ['beforeRequestSent'],
-      urlPatterns: ['www.imdb.com', 'api.graphql.imdb.com'].map((hostname) => ({ type: 'pattern', hostname })),
+      urlPatterns: ['www.imdb.com', 'api.graphql.imdb.com', 'tmdb.elfhosted.com', 'v3-cinemeta.strem.io'].map(
+        (hostname) => ({ type: 'pattern', hostname }),
+      ),
     })
   }
   const installed = await command('webExtension.install', { extensionData: { type: 'path', path: extension } })
