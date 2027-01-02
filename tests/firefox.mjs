@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
+import { bidi } from './bidi.mjs'
 
 const extension = fileURLToPath(new URL('../dist/firefox/', import.meta.url))
 const manifest = JSON.parse(await readFile(join(extension, 'manifest.json'), 'utf8'))
@@ -162,8 +163,7 @@ const child = spawn(
   },
 )
 const exited = once(child, 'exit')
-let socket,
-  serial = 0
+let socket, command, waiting
 let reads = 0
 let reusing = false,
   sessionChecks = 0
@@ -240,18 +240,6 @@ async function intercept({ request, isBlocked, navigation }) {
   })
 }
 
-async function command(method, params = {}) {
-  const id = ++serial
-  socket.send(JSON.stringify({ id, method, params }))
-  for (;;) {
-    const [event] = await once(socket, 'message')
-    const reply = JSON.parse(event.data)
-    if (reply.id !== id) continue
-    if (reply.error) throw Error(method + ' · ' + reply.message)
-    return reply.result
-  }
-}
-
 async function run() {
   const endpoint = await new Promise((resolve) => {
     let tail = ''
@@ -265,6 +253,7 @@ async function run() {
   })
   socket = new WebSocket(endpoint + '/session')
   await once(socket, 'open')
+  ;({ command, waiting } = bidi(socket))
   // Fail closed even if interception stops. All synthetic traffic stays local.
   const proxy = {
     proxyType: 'manual',
@@ -362,13 +351,11 @@ try {
       throw Error('Firefox exited early with code ' + code)
     }),
     sleep(95000, null, { ref: false }).then(() => {
-      throw Error('Firefox test timed out after 95 seconds')
+      throw Error('Firefox test timed out after 95 seconds waiting for ' + (waiting?.() || 'startup'))
     }),
   ])
 } finally {
-  if (socket?.readyState === WebSocket.OPEN) {
-    socket.send(JSON.stringify({ id: ++serial, method: 'browser.close', params: {} }))
-  }
+  if (socket?.readyState === WebSocket.OPEN) command('browser.close').catch(() => {})
   if (!(await Promise.race([exited.catch(() => true), sleep(5000, false, { ref: false })]))) {
     child.kill()
     await exited
